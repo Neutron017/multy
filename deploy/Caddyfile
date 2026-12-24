@@ -1,0 +1,4 @@
+{$MULTY_DOMAIN} {
+	header -Server
+	reverse_proxy app:3000
+}

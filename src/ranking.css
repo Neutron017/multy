@@ -1,0 +1,244 @@
+.rating-grid {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 22px;
+  align-items: start;
+}
+.rating-grid aside,
+.rating-aside,
+.syncbox {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.rating-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  min-height: 67px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.rating-row:last-child {
+  border: 0;
+}
+.rating-row > strong:last-child {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.rating-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  min-height: 40px;
+}
+.rating-label > span:first-child {
+  text-align: center;
+}
+.rating-me {
+  color: var(--blue);
+  background: #eef2ff;
+  border-radius: 12px;
+  border-color: transparent;
+}
+.rating-n {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-weight: 800;
+}
+.place1 {
+  background: #ffedbd;
+  color: #995400;
+}
+.place2 {
+  background: #e5e9f4;
+  color: #516587;
+}
+.place3 {
+  background: #ffe5d9;
+  color: #9c4a24;
+}
+.rating-name,
+.rating-aside h2,
+.sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rating-name b {
+  overflow-wrap: anywhere;
+}
+.rating-name span {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  background: #e8efff;
+  color: #4567d6;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 50%;
+  flex: none;
+}
+.rating-aside {
+  padding-bottom: 22px;
+  gap: 12px;
+}
+.rating-aside:first-child {
+  background: linear-gradient(130deg, #e7efff, #eff2ff);
+  border-color: #dbe5ff;
+}
+.rating-aside strong {
+  display: flex;
+  align-items: baseline;
+  color: var(--blue);
+  gap: 8px;
+  font-size: 36px;
+  font-weight: 850;
+  line-height: 1.1;
+}
+.rating-aside h2 svg {
+  color: var(--blue);
+}
+.syncbox {
+  border-radius: 16px;
+  padding: 16px;
+  background: #f2f5fc;
+  margin: 0 0 24px;
+  gap: 13px;
+}
+.syncbox h3,
+.syncbox p {
+  margin: 0;
+}
+.syncbox p {
+  line-height: 1.6;
+  color: #4d5971;
+}
+.syncbox [role='alert'] {
+  color: #a63a29;
+}
+.syncbox p svg {
+  vertical-align: middle;
+}
+.syncbox summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+}
+.sync-actions {
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.syncbox .sync-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.syncbox .sync-check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--blue);
+  margin: 2px 0;
+}
+.syncbox .primary {
+  padding: 10px 14px;
+}
+@media (min-width: 761px) and (max-width: 1270px) {
+  .top .wrap nav button {
+    gap: 5px;
+    padding: 10px 9px;
+    font-size: 13px;
+  }
+  .top .wrap {
+    gap: 4px;
+  }
+  nav {
+    gap: 1px;
+  }
+}
+@media (min-width: 761px) and (max-width: 1055px) {
+  .top .wrap nav button {
+    padding: 8px 5px;
+    flex-direction: column;
+    justify-items: center;
+    font-size: 12px;
+  }
+  .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (min-width: 761px) and (max-width: 850px) {
+  .top .wrap nav button {
+    font-size: 11px;
+    padding: 7px 4px;
+  }
+  .tools .circle {
+    width: 30px;
+  }
+}
+@media (max-width: 760px) {
+  .rating-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .rating-row {
+    gap: 9px;
+    padding: 8px 4px;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    font-size: 14px;
+  }
+  .rating-label {
+    font-size: 12px;
+  }
+  .rating-n {
+    width: 28px;
+    height: 28px;
+  }
+  .rating-name span {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
+  .rating-row > strong:last-child {
+    font-size: 16px;
+  }
+  .rating-aside {
+    padding-bottom: 17px;
+  }
+  .syncbox {
+    padding: 12px;
+  }
+  .top nav button {
+    font-size: clamp(10px, 2.4vw, 12px);
+    min-width: 0;
+  }
+  .top nav button:nth-child(4) span,
+  .top nav button:nth-child(3) span,
+  .top nav button:nth-child(2) span {
+    font-size: 0;
+  }
+  .top nav button:nth-child(4) span:after {
+    content: 'Доска';
+    font-size: 11px;
+  }
+  .top nav button:nth-child(3) span:after {
+    content: 'Файлы';
+    font-size: 11px;
+  }
+  .top nav button:nth-child(2) span:after {
+    content: 'Пары';
+    font-size: 11px;
+  }
+}

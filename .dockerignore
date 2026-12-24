@@ -1,0 +1,21 @@
+# Only project sources needed by the Node server and npm run build.
+**
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!*.mjs
+!.openai/
+!.openai/hosting.json
+!public/
+!public/**
+!src/
+!src/**
+!seed-files/
+!seed-files/**
+**/.env*
+**/*.sqlite*
+**/*.pem
+**/*.key
+**/node_modules
+**/.git

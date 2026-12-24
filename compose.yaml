@@ -1,0 +1,55 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    shm_size: 512mb
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      MULTY_DATA_DIR: /data
+      MULTY_DOMAIN: "${MULTY_DOMAIN:?Set MULTY_DOMAIN in .env}"
+      MULTY_AUTH: isu
+      MULTY_ADMIN_LOGIN: "${MULTY_ADMIN_LOGIN:?Set MULTY_ADMIN_LOGIN in .env}"
+      MULTY_ISU_KEY: "${MULTY_ISU_KEY:?Set MULTY_ISU_KEY in .env}"
+      MULTY_QUOTA_MB: "${MULTY_QUOTA_MB:-2048}"
+    volumes:
+      - multy_data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/state').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      MULTY_DOMAIN: "${MULTY_DOMAIN:?Set MULTY_DOMAIN in .env}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  multy_data:
+  caddy_data:
+  caddy_config:

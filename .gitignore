@@ -1,0 +1,14 @@
+node_modules/
+dist/
+data/
+.env*
+*.log
+*.sqlite*
+.wrangler/
+
+
+!.env.example
+
+.openai/
+*.dpapi
+*.sqlite-*
