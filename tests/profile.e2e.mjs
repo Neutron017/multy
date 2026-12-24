@@ -28,7 +28,9 @@ let browser
 try {
   const [line] = await once(proc.stdout, 'data')
   const url = new URL(line.toString().match(/http:\/\/\S+/)[0]).origin
-  browser = await chromium.launch()
+  browser = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  })
   const errors = []
   async function login(name, code = 'group') {
     const page = await browser.newPage({ viewport: { width: 375, height: 812 } })
@@ -218,6 +220,125 @@ try {
   )
   assert.equal((await friend.request.delete(media)).status(), 200)
   assert.equal((await student.request.get(media + '/audio')).status(), 200)
+  await friend.setViewportSize({ width: 375, height: 812 })
+  const press = (name) => button(friend, name).click()
+  const checkChat = async () => {
+    const overflow = await friend.evaluate(() =>
+      [...document.querySelectorAll('.composer,.thread,.bubbles,.voice-player')]
+        .filter((e) => e.scrollWidth > e.clientWidth + 2)
+        .map((e) => e.className),
+    )
+    assert.deepEqual(overflow, [])
+  }
+  await friend.locator('.message-text').first().dblclick()
+  await friend.locator('.chat-reactions').first().waitFor()
+  await friend.locator('.msg-more').first().click()
+  await snap(friend, 'chat-menu')
+  await press('Реакция 🔥')
+  await friend.locator('.chat-reactions').getByText('🔥', { exact: false }).waitFor()
+  await friend.locator('.msg-more').first().click()
+  await press('Ответить')
+  await friend.locator('.reply-bar').waitFor()
+  const upload = (file) => friend.locator('.composer input[type=file]').setInputFiles(file)
+  await upload({ name: 'logo.png', mimeType: 'image/png', buffer })
+  await friend.locator('.pending-media img').waitFor()
+  await friend.locator('.composer textarea').fill('Вот фото')
+  await snap(friend, 'chat-compose')
+  await press('Отправить')
+  const photo = friend.locator('.bubbles .chat-photo')
+  await photo.click()
+  await friend.locator('.photo-view img').waitFor()
+  await press('Закрыть фото')
+  const groupChat = url + '/api/chat/group'
+  const state = async () => await (await student.request.get(groupChat)).json()
+  const groupData = await state()
+  const posted = groupData.messages.at(-1)
+  assert.equal(posted.parentText, 'Всем привет!')
+  assert.equal(posted.media, 'photo')
+  assert.equal(groupData.counts.at(-1).emoji, '🔥')
+  assert.equal(
+    (await student.request.get(groupChat + '/media/' + posted.id)).headers()['content-type'],
+    'image/webp',
+  )
+  await friend.locator('.bubbles button.quoted').click()
+  await friend.locator('.contact button:last-child').filter({ hasText: 'Алина' }).click()
+  await friend.locator('.thread h2 .frame-gold').waitFor()
+  await press('Записать голосовое')
+  await friend.getByText('0:01', { exact: true }).waitFor()
+  await snap(friend, 'chat-record')
+  await press('Остановить запись')
+  await friend.locator('.pending-media audio').waitFor({ state: 'attached' })
+  await press('Слушать голосовое')
+  await press('Скорость воспроизведения')
+  await press('Отправить')
+  await friend.locator('.bubbles audio').waitFor({ state: 'attached' })
+  const voice = friend.locator('.bubbles .voice-play')
+  await voice.click()
+  await friend.waitForFunction(() => document.querySelector('.bubbles audio')?.currentTime > 0)
+  await checkChat()
+  await snap(friend, 'chat-voice')
+  const friendId = (await (await friend.request.get(url + '/api/state')).json()).user.id
+  const personal = url + '/api/chat/' + friendId
+  const dm = async () => await (await student.request.get(personal)).json()
+  const lastVoice = (await dm()).messages.at(-1)
+  assert.equal(lastVoice.media, 'voice')
+  assert.equal((await admin.request.get(personal + '/media/' + lastVoice.id)).status(), 404)
+  assert.equal((await student.request.get(groupChat + '/media/' + lastVoice.id)).status(), 404)
+  assert.equal((await student.request.get(personal + '/media/' + lastVoice.id)).status(), 200)
+  await press('Записать голосовое')
+  await press('Отменить запись')
+  await friend.locator('.composer').waitFor()
+  const video = await friend.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    const ctx = canvas.getContext('2d')
+    const stream = canvas.captureStream(12)
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+    const chunks = []
+    recorder.ondataavailable = (e) => chunks.push(e.data)
+    const done = new Promise((resolve) => (recorder.onstop = resolve))
+    recorder.start()
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = '#484bd7'
+      ctx.fillRect(0, 0, 320, 180)
+      ctx.fillStyle = 'white'
+      ctx.font = 'bold 34px sans-serif'
+      ctx.fillText('Мульты', 54 + i * 4, 100)
+      await new Promise((resolve) => setTimeout(resolve, 90))
+    }
+    recorder.stop()
+    await done
+    stream.getTracks().forEach((t) => t.stop())
+    return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()))
+  })
+  await upload({ name: 'video.webm', mimeType: 'video/webm', buffer: Buffer.from(video) })
+  await friend.locator('.pending-media video').waitFor()
+  await press('Отправить')
+  await friend.locator('.bubbles video').waitFor()
+  await friend.locator('.bubbles video').evaluate((e) => e.play())
+  await friend.waitForFunction(() => document.querySelector('.bubbles video').currentTime > 0)
+  await snap(friend, 'chat-video')
+  const lastVideo = (await dm()).messages.at(-1)
+  assert.equal(lastVideo.media, 'video')
+  const fileURL = personal + '/media/' + lastVideo.id
+  const partial = await student.request.get(fileURL, { headers: { Range: 'bytes=2-21' } })
+  assert.equal(partial.status(), 206)
+  assert.deepEqual(await partial.body(), Buffer.from(video.slice(2, 22)))
+  assert.equal((await student.request.get(fileURL, { headers: { Range: 'bytes=90000000-' } })).status(), 416)
+  assert.equal((await admin.request.get(fileURL)).status(), 404)
+  await friend.setViewportSize({ width: 320, height: 640 })
+  await checkChat()
+  await snap(friend, 'chat-narrow')
+  // An old parent outside the latest page is still available through its quote.
+  for (let i = 0; i < 51; i++) await student.request.post(groupChat, { data: { text: 'Строка ' + i } })
+  await student.request.post(groupChat, { data: { text: 'Ответ из истории', replyTo: posted.id } })
+  await friend.goto(url + '/#chat')
+  await friend.locator('.conversations aside > button').click()
+  await friend.locator('.bubbles .quoted').last().click()
+  await friend.locator('.bubbles .chat-photo').waitFor()
+  await checkChat()
+  console.log('OK: chat photo and caption, quote, reactions, microphone, video, seeking and private access')
   await admin.setViewportSize({ width: 1280, height: 850 })
   await admin.goto(url + '/#ranking')
   await admin.locator('.rating-row .frame-gold img').waitFor()

@@ -1,4 +1,6 @@
 // Node 24. The demo and the private group never share a database.
+import { reactions, mediaLimit } from './src/chat-options.mjs'
+import { attachment, sendAttachment } from './src/chat-files.mjs'
 import { pack, effects, sounds, sampleRate, maxSeconds } from './src/stickers.mjs'
 import { covers, frames, backgrounds } from './src/profile-options.mjs'
 import { setupSync } from './sync.mjs'
@@ -65,6 +67,14 @@ db.exec(`
   );
   CREATE TABLE IF NOT EXISTS leaders(uid TEXT PRIMARY KEY REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT, sender TEXT REFERENCES users(id), content TEXT, created INTEGER);
+  CREATE TABLE IF NOT EXISTS chat_media (
+    mid INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, type TEXT NOT NULL, bytes BLOB NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS chat_reactions (
+    mid INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+    uid TEXT REFERENCES users(id), emoji TEXT NOT NULL, PRIMARY KEY(mid,uid)
+  );
   CREATE TABLE IF NOT EXISTS stickers (
     id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), name TEXT, effect TEXT, sound TEXT,
     image BLOB NOT NULL, audio BLOB, removed INTEGER DEFAULT 0
@@ -95,6 +105,8 @@ function transaction(fn) {
 }
 // Upgrade existing group databases without replacing photos or user records.
 transaction(() => {
+  if (!all('PRAGMA table_info(messages)').some((c) => c.name === 'replyTo'))
+    db.exec('ALTER TABLE messages ADD COLUMN replyTo INTEGER REFERENCES messages(id)')
   if (!all('PRAGMA table_info(messages)').some((c) => c.name === 'sticker'))
     db.exec('ALTER TABLE messages ADD COLUMN sticker TEXT')
   db.exec('CREATE INDEX IF NOT EXISTS sticker_rooms ON messages(sticker,room)')
@@ -571,6 +583,7 @@ function issueSession(req, res, id, ttl = lifetime) {
 
 function checkSpace(extra) {
   const { used } = get(`SELECT coalesce((SELECT sum(length(content)) FROM files),0)
+       + coalesce((SELECT sum(length(bytes)) FROM chat_media),0)
        + coalesce((SELECT sum(length(image)+coalesce(length(audio),0)) FROM stickers),0) AS used`)
   check(used + extra <= quota, 'Закончилось место для материалов группы', 507)
 }
@@ -728,7 +741,7 @@ async function stickers(req, res, user, id, action) {
 }
 
 async function api(req, res, path) {
-  const [resource, id, action] = path.split('/').map(decodeURIComponent)
+  const [resource, id, action, target] = path.split('/').map(decodeURIComponent)
   const method = req.method
   let user = current(req)
   if (resource === 'passkey' && method === 'POST') return passkey(req, res, user, id)
@@ -766,46 +779,108 @@ async function api(req, res, path) {
     else run('DELETE FROM leaders WHERE uid=?', id)
     return state(user)
   }
-  if (resource === 'chat' && ['GET', 'POST'].includes(method)) {
+  if (resource === 'chat' && ['GET', 'POST', 'PUT', 'HEAD'].includes(method)) {
     check(
       id && (id === 'group' || (id !== user.id && get('SELECT id FROM users WHERE id=?', id))),
       'Чат не найден',
       404,
     )
     const room = id === 'group' ? 'group' : [user.id, id].sort().join(':')
+    const inRoom = (mid) =>
+      Number.isSafeInteger(mid) && mid > 0 && get('SELECT id FROM messages WHERE room=? AND id=?', room, mid)
+    if (action === 'media' && ['HEAD', 'GET'].includes(method)) {
+      return sendAttachment(req, res, get, room, Number(target))
+    }
+    check(method !== 'HEAD', 'Вложение не найдено', 404)
+    if (method === 'PUT') {
+      check(action === 'reaction')
+      const { emoji } = await body(req)
+      const mid = Number(target)
+      check(inRoom(mid), 'Сообщение не найдено', 404)
+      check(emoji === null || reactions.includes(emoji), 'Выберите реакцию')
+      if (emoji === null) run('DELETE FROM chat_reactions WHERE mid=? AND uid=?', mid, user.id)
+      else
+        run(
+          `INSERT INTO chat_reactions(mid,uid,emoji) VALUES(?,?,?)
+        ON CONFLICT(mid,uid) DO UPDATE SET emoji=excluded.emoji`,
+          mid,
+          user.id,
+          emoji,
+        )
+    }
     if (method === 'POST') {
       check(!action)
-      const { text, sticker } = await body(req)
+      const multipart = req.headers['content-type']?.startsWith('multipart/form-data') || false
+      const { text, sticker, file, replyTo } = await body(req, multipart, mediaLimit)
+      const parent = replyTo == null ? null : Number(replyTo)
+      check(parent === null || inRoom(parent), 'Сообщение не найдено', 404)
       if (sticker !== undefined) {
         check(
-          text === undefined &&
+          !multipart &&
+            text === undefined &&
             typeof sticker === 'string' &&
             (Object.hasOwn(pack, sticker) ||
               get('SELECT id FROM stickers WHERE id=? AND owner=? AND removed=0', sticker, user.id)),
           'Стикер недоступен',
-          400,
         )
-      } else
-        check(typeof text === 'string' && text.trim() && text.length <= 3000, 'Введите до 3000 символов', 400)
-      run(
-        'INSERT INTO messages(room,sender,content,created,sticker) VALUES(?,?,?,?,?)',
-        room,
-        user.id,
-        sticker ? 'Стикер' : text.trim(),
-        Date.now(),
-        sticker ?? null,
-      )
+      } else {
+        check(
+          (multipart && text === undefined) ||
+            (typeof text === 'string' && text.length <= 3000 && (multipart || text.trim())),
+          'Введите до 3000 символов',
+        )
+      }
+      const media = multipart ? await attachment(file) : null
+      check(current(req)?.id === user.id, 'Войдите в группу', 401)
+      transaction(() => {
+        if (media) checkSpace(media.bytes.length)
+        const added = run(
+          'INSERT INTO messages(room,sender,content,created,sticker,replyTo) VALUES(?,?,?,?,?,?)',
+          room,
+          user.id,
+          sticker ? 'Стикер' : text?.trim() || '',
+          Date.now(),
+          sticker ?? null,
+          parent,
+        )
+        if (media)
+          run(
+            'INSERT INTO chat_media(mid,kind,type,bytes) VALUES(?,?,?,?)',
+            added.lastInsertRowid,
+            media.kind,
+            media.type,
+            media.bytes,
+          )
+      })
     }
-    const before = Number(action || Number.MAX_SAFE_INTEGER)
+    const before = Number(method === 'GET' && action ? action : Number.MAX_SAFE_INTEGER)
     check(Number.isSafeInteger(before) && before > 0, 'Неверный номер сообщения', 400)
     const rows = all(
-      `SELECT m.id,u.name,m.sender,m.content,m.created,m.sticker,s.name AS stickerName,s.effect,s.sound
+      `SELECT m.id,u.name,m.sender,m.content,m.created,m.sticker,s.name AS stickerName,s.effect,s.sound,
+       a.kind AS media,p.id AS parentId,pu.name AS parentName,substr(p.content,1,120) AS parentText,pa.kind AS parentMedia
        FROM messages m JOIN users u ON u.id=m.sender LEFT JOIN stickers s ON s.id=m.sticker
-       WHERE room=? AND m.id<? ORDER BY m.id DESC LIMIT 51`,
+       LEFT JOIN chat_media a ON a.mid=m.id
+       LEFT JOIN messages p ON m.replyTo=p.id AND p.room=m.room
+       LEFT JOIN users pu ON pu.id=p.sender LEFT JOIN chat_media pa ON pa.mid=p.id
+       WHERE m.room=? AND m.id<? ORDER BY m.id DESC LIMIT 51`,
       room,
       before,
     )
-    return { more: rows.length > 50, messages: rows.slice(0, 50).reverse() }
+    const messages = rows.slice(0, 50).reverse()
+    // Refresh reactions on older loaded messages without fetching their bodies again.
+    const first = Number(req.headers['x-chat-first'])
+    const oldest = messages[0]?.id ?? before
+    const since = Number.isSafeInteger(first) && first > 0 ? Math.min(oldest, first) : oldest
+    const counts = all(
+      `SELECT r.mid,r.emoji,count(*) AS total,max(r.uid=?) AS mine
+       FROM messages m JOIN chat_reactions r ON m.id=r.mid
+       WHERE m.room=? AND m.id>=? AND m.id<? GROUP BY r.mid,r.emoji ORDER BY r.mid,r.emoji`,
+      user.id,
+      room,
+      since,
+      before,
+    )
+    return { more: rows.length > 50, messages, counts, since, before }
   }
   if (method === 'GET' && resource === 'materials' && id && ['download', 'preview'].includes(action)) {
     return sendFile(id, action === 'preview', res)
@@ -883,7 +958,7 @@ function serveClient(req, res, path) {
   if (ext === 'html') {
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data:; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'self'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data:; media-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'self'",
     )
   }
   res.setHeader('Content-Type', Object.hasOwn(mime, ext) ? mime[ext] : 'application/octet-stream')
