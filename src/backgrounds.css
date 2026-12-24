@@ -1,0 +1,206 @@
+.editor-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border-radius: 14px;
+  padding: 4px;
+  background: #f0f2f9;
+}
+.editor-tabs button {
+  min-height: 40px;
+  border-radius: 11px;
+  color: #59637b;
+}
+.editor-tabs [aria-pressed='true'] {
+  color: var(--blue);
+  background: white;
+  box-shadow: 0 2px 6px #19327014;
+}
+.bg-picker + .bg-picker {
+  margin-top: 8px;
+}
+.bg-options {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 2px 4px;
+}
+.swatch {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff 50%, #e6e6ff 50%);
+  box-shadow: inset 0 0 0 1px #2128691a;
+}
+.swatch[aria-pressed='true'] {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.swatch svg {
+  background: var(--blue);
+  color: white;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  padding: 3px;
+  stroke-width: 3;
+}
+.message-preview {
+  background: var(--bg);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.message-preview article {
+  min-width:min(100%, 163px);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.55;
+  border-radius: 14px 14px 3px 14px;
+  padding: 10px 14px;
+  background: #e6e6ff;
+}
+.message-preview small {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+  color: #565e7c;
+}
+.rank-preview {
+  font-weight: 500;
+}
+.bg-nebula {
+  --wash: linear-gradient(112deg, #eeeaff, #dfd9ff 60%, #c6c1ff);
+  --pigment: #493087;
+  --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='104' height='66' viewBox='0 0 104 66'%3E%3Cpath fill='%23704add' opacity='.28' d='M76 4a19 19 0 1 0 21 24A20 20 0 0 1 76 4M45 31l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM20 6l1 5 5 2-5 1-1 5-2-5-5-1 5-2z'/%3E%3Cpath fill='white' d='M88 4l2 7 6 2-6 2-2 7-2-7-6-2 6-2zM69 44l1 4 5 1-5 2-1 5-2-5-5-2 5-1zM40 11h4v4h-4zM16 50h3v3h-3z'/%3E%3C/svg%3E");
+}
+.bg-tide {
+  --wash: linear-gradient(110deg, #e1f9f4, #b9efe7 76%, #9ce5df);
+  --pigment: #095f60;
+  --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='112' height='66'%3E%3Cg fill='none' stroke='%23009798' stroke-width='2' opacity='.22'%3E%3Cpath d='M0 65Q28 22 58 38T114 4M11 68Q30 33 60 46T114 14M21 71Q36 43 63 54T114 24M34 72Q44 54 68 62T114 34'/%3E%3Ccircle cx='58' cy='18' r='8'/%3E%3Ccircle cx='78' cy='9' r='4'/%3E%3C/g%3E%3C/svg%3E");
+}
+.bg-bloom {
+  --wash: linear-gradient(108deg, #ffeff6, #ffd8e7 65%, #ffc4db);
+  --pigment: #8a2859;
+  --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='66'%3E%3Cdefs%3E%3Cpath id='p' d='M0 0Q-16-16-4-22L0-19 4-22Q16-16 0 0'/%3E%3Cg id='f'%3E%3Cuse href='%23p'/%3E%3Cuse href='%23p' transform='rotate(72)'/%3E%3Cuse href='%23p' transform='rotate(144)'/%3E%3Cuse href='%23p' transform='rotate(216)'/%3E%3Cuse href='%23p' transform='rotate(288)'/%3E%3C/g%3E%3C/defs%3E%3Cuse href='%23f' transform='translate(82 42) rotate(25) scale(1.3)' fill='%23df4285' opacity='.22'/%3E%3Cuse href='%23f' transform='translate(44 17) scale(.65)' fill='white' opacity='.72'/%3E%3Cuse href='%23f' transform='translate(20 56) scale(.4)' fill='%23df4285' opacity='.28'/%3E%3C/svg%3E");
+}
+.bg-alpine {
+  --wash: linear-gradient(112deg, #e6f4ff, #cbe5ff 75%, #b1daff);
+  --pigment: #184c85;
+  --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='66'%3E%3Cpath d='M0 66L41 22 58 37 87 4 142 66Z' fill='%234587df' opacity='.26'/%3E%3Cpath d='M63 31L87 4 108 28 89 17 81 25 79 21ZM27 37L41 22 55 35 40 29Z' fill='white' opacity='.8'/%3E%3Cpath d='M25 66L76 39 96 48 130 23V66Z' fill='%233d70dc' opacity='.16'/%3E%3C/svg%3E");
+}
+.bg-sunny {
+  --wash: linear-gradient(118deg, #fff4df, #ffe3b5 70%, #ffc692);
+  --pigment: #844115;
+  --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='112' height='66'%3E%3Ccircle cx='76' cy='39' r='27' fill='%23ffa01e' opacity='.48'/%3E%3Cpath d='M0 66Q30 31 66 44T115 37V66Z' fill='%23ef6945' opacity='.27'/%3E%3Cpath d='M19 66Q60 57 77 48T116 45V66Z' fill='%23ec5850' opacity='.24'/%3E%3C/svg%3E");
+}
+.bubbles article.decorated,
+.message-preview article.decorated,
+.rating-row.decorated,
+.swatch.decorated {
+  background:
+    var(--ornament) right bottom / auto min(100%, 76px) no-repeat,
+    var(--wash);
+  color: #1b2236;
+}
+.swatch.decorated {
+  background-size:
+    auto 78%,
+    cover;
+  background-position:
+    center right,
+    center;
+}
+.decorated small,
+.decorated small button,
+.decorated > strong:last-child,
+.rating-me.decorated .rating-name {
+  color: var(--pigment);
+}
+.rating-row.decorated {
+  border-radius: 13px;
+  border: 0;
+  margin: 6px 0;
+}
+.rating-row.decorated.rating-me {
+  box-shadow: inset 0 0 0 1.5px var(--pigment);
+}
+.rating-row .profile-link {
+  min-height: 44px;
+}
+@media (max-width: 760px) {
+  .rating-row:not(.rating-label) {
+    padding: 8px;
+    gap: 7px;
+  }
+  .rating-name {
+    gap: 7px;
+  }
+  .rating .head h1 {
+    font-size: 20px;
+  }
+  .rating .head .secondary {
+    padding: 10px;
+    font-size: 13px;
+    min-height: 44px;
+  }
+  .rating .head {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .chat-page .head,
+  main:has(.chat-page) + .foot {
+    display: none;
+  }
+  main.wrap:has(.chat-page) {
+    padding-top: 10px;
+    min-height: 0;
+  }
+  .chat-page .conversations {
+    height: calc(100dvh - 154px - env(safe-area-inset-bottom));
+    min-height: 300px;
+  }
+  .chat-page .thread {
+    gap: 10px;
+  }
+  .chat-page .thread textarea {
+    font-size: 16px;
+  }
+  .chat-page .thread form .primary {
+    min-width: 46px;
+    min-height: 46px;
+    padding: 10px;
+  }
+  .chat-page .bubbles {
+    overscroll-behavior: contain;
+  }
+  .chat-page .conversations aside {
+    scrollbar-width: none;
+  }
+  .message .profile-link {
+    padding: 5px;
+    margin: -5px;
+  }
+  .dialog:has(.profile-edit) {
+    max-height: 94dvh;
+    width: min(482px, 96vw);
+  }
+  .dialog:has(.profile-edit) > div {
+    padding: 16px;
+  }
+  .profile-edit .identity-actions .secondary {
+    min-height: 43px;
+  }
+}
+@media (max-width: 350px) {
+  .bg-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .rating-row .portrait {
+    --diameter: 32px !important;
+  }
+}

@@ -3,26 +3,18 @@ import {
   Trophy,
   RefreshCw,
   Users,
-  GraduationCap,
-  Clock3,
-  Check,
+  Settings2,
   ChartNoAxesColumn,
   ChevronRight,
   Link2,
   Unlink,
 } from 'lucide-react'
-import { fmt, score, keyDay } from './model.mjs'
+import { fmt, score } from './model.mjs'
 import './ranking.css'
+import { Avatar, ProfileLink, surface } from './Profile'
 
 const when = (t) =>
   new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const initials = (name) =>
-  name
-    .split(' ')
-    .map((s) => s.slice(0, 1))
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
 function demoRows(subjects, scores) {
   const total = subjects.reduce((n, s) => n + score(scores[s] || {}), 0)
   const rows = [
@@ -38,18 +30,39 @@ function demoRows(subjects, scores) {
     .sort((a, b) => b[1] - a[1])
     .map(([name, average], i) => ({ name, average, place: i + 1, me: name === 'Студент' }))
 }
-export function Ranking({ subjects, state, show, go }) {
+export function Ranking({ subjects, state, mutate, go, openProfile }) {
+  const members = new Map(state.members?.map((m) => [m.id, m]))
   const rows = state.demo ? demoRows(subjects, state.scores) : state.ranking || []
-  const me = rows.find((x) => x.me),
-    sync = state.sync
+  const me = rows.find((x) => x.me)
+  const [refreshing, setRefreshing] = useState(false)
+  const [notice, setNotice] = useState('')
+  async function refreshGroup() {
+    setRefreshing(true)
+    try {
+      const result = await mutate('/api/isu/ranking', 'POST', {})
+      setNotice(result.queued ? 'Обновление запущено' : 'Рейтинг уже обновлён')
+    } catch (e) {
+      setNotice(e.message)
+    } finally {
+      setRefreshing(false)
+    }
+  }
   return (
     <section className="rating">
       <div className="row head gap">
         <h1>Рейтинг группы</h1>
-        <button className="primary" onClick={() => show('profile')}>
-          <RefreshCw size={17} /> Профиль{' '}
-        </button>
+        {state.sync?.configured && state.user.admin && (
+          <button
+            className="secondary"
+            aria-label="Обновить рейтинг группы"
+            onClick={refreshGroup}
+            disabled={refreshing}
+          >
+            <RefreshCw size={17} /> Обновить
+          </button>
+        )}
       </div>
+      {notice && <p role="status">{notice}</p>}
       <div className="rating-grid">
         <div className="card">
           <div className="row section">
@@ -68,25 +81,34 @@ export function Ranking({ subjects, state, show, go }) {
             <span>Участник</span>
             <span>Средний балл</span>
           </div>
-          {rows.map(({ name, average, place, me }, i) => (
-            <div className={'rating-row' + (me ? ' rating-me' : '')} key={i}>
-              <strong className={'rating-n place' + place}>{place ?? '—'}</strong>
-              <div className="rating-name">
-                <span>{name === 'Имя скрыто' ? '?' : initials(name)}</span>
-                <b>
-                  {name === 'Имя скрыто' ? (
-                    <span aria-label="Имя скрыто" style={{ filter: 'blur(3px)' }}>
-                      ••••••••
-                    </span>
-                  ) : (
-                    name
-                  )}
-                  {me ? ' · Вы' : ''}
-                </b>
+          {rows.map(({ id, name, average, place, me }, i) => {
+            const member = members.get(me ? state.user.id : id)
+            return (
+              <div className={'rating-row' + (me ? ' rating-me' : '') + surface(member?.rankBg)} key={i}>
+                <strong className={'rating-n place' + place}>{place ?? '—'}</strong>
+                {member ? (
+                  <ProfileLink className="rating-name" member={member} openProfile={openProfile}>
+                    <b>
+                      {member.name}
+                      {me ? ' · Вы' : ''}
+                    </b>
+                  </ProfileLink>
+                ) : (
+                  <div className="rating-name">
+                    <Avatar member={{ name: state.demo ? name : '?' }} />
+                    {state.demo ? (
+                      <b>{name}</b>
+                    ) : (
+                      <b aria-label="Имя скрыто" style={{ filter: 'blur(3px)' }}>
+                        ••••••••
+                      </b>
+                    )}
+                  </div>
+                )}
+                <strong>{average == null ? '—' : fmt(average)}</strong>
               </div>
-              <strong>{average == null ? '—' : fmt(average)}</strong>
-            </div>
-          ))}
+            )
+          })}
           {!rows.length && (
             <div className="empty">
               <Trophy size={30} />
@@ -114,21 +136,13 @@ export function Ranking({ subjects, state, show, go }) {
               <ChartNoAxesColumn size={17} /> Баллы по предметам <ChevronRight size={16} />
             </button>
           </div>
-          <div className="card rating-aside">
-            <h2>Как считаем</h2>
-            <p>
-              Складываем баллы по каждому предмету с учётом посещаемости и делим на число предметов (
-              {subjects.length}). Нулевые результаты тоже учитываем.
-            </p>
-            <p>Без полных данных за последние сутки место не присваивается.</p>{' '}
-          </div>
         </aside>
       </div>
     </section>
   )
 }
 
-export function SyncPanel({ state, mutate, subjects, go }) {
+export function SyncPanel({ state, mutate, children }) {
   const s = state.sync || {}
   const [mode, setMode] = useState(''),
     [busy, wait] = useState(false),
@@ -140,23 +154,10 @@ export function SyncPanel({ state, mutate, subjects, go }) {
     fail('')
     say('')
     try {
-      const result = await mutate('/api/isu/' + op, 'POST', body)
-      if (op === 'ranking') {
-        say(
-          result.queued
-            ? 'Профилей добавлено в очередь — ' + result.queued + '. Баллы появятся по мере обновления.'
-            : 'Нет новых профилей для обновления.',
-        )
-        return
-      }
+      await mutate('/api/isu/' + op, 'POST', body)
       setMode('')
-      say(
-        op === 'disconnect'
-          ? 'Привязка удалена'
-          : op === 'share'
-            ? 'Настройка сохранена'
-            : 'Обновление завершено',
-      )
+      if (op === 'share') return
+      say(op === 'disconnect' ? 'Привязка удалена' : 'Обновление завершено')
     } catch (e) {
       fail(e.message)
       if (op === 'refresh') await mutate().catch(() => {})
@@ -164,36 +165,32 @@ export function SyncPanel({ state, mutate, subjects, go }) {
       wait(false)
     }
   }
-  const today = s.today?.date === keyDay(new Date()) ? s.today.lessons : null
+  if (!s.configured) return null
   return (
     <section className="syncbox">
-      <div className="row gap">
-        <h3>Баллы</h3>{' '}
-        {s.linked && (
-          <span className="badge teal">
-            <Check size={14} />
-            Подключено
-          </span>
-        )}
-      </div>
-      {!s.configured && (
-        <p>
-          {state.demo
-            ? 'В демо можно проверить расчёты и импорт текста. Автообновление доступно на сервере группы.'
-            : 'Автообновление недоступно. Администратору нужно настроить сервер и ключ шифрования.'}
-        </p>
+      {s.linked && (
+        <div className="score-update">
+          <div>
+            <b>Баллы</b>
+            {s.last && <small>{when(s.last)}</small>}
+          </div>
+          <button className="secondary" disabled={busy || s.busy} onClick={() => post('refresh')}>
+            <RefreshCw size={16} /> Обновить
+          </button>
+        </div>
       )}
-      {s.last && (
-        <>
-          <p>
-            Обновлено {when(s.last)} · {s.count} из {subjects.length} предметов
-          </p>
-          {s.due && !s.busy && (
-            <p>
-              <Clock3 size={15} /> Следующее обновление около {when(s.due)}
-            </p>
-          )}
-        </>
+      {!!s.last && (
+        <label className="privacy-control">
+          Скрыть имя в рейтинге
+          <input
+            type="checkbox"
+            role="switch"
+            aria-description="Администратор видит имя всегда"
+            checked={!s.share}
+            disabled={busy}
+            onChange={(e) => post('share', { enabled: !e.target.checked })}
+          />
+        </label>
       )}
       {s.busy && (
         <p className="loading-mark" role="status">
@@ -201,15 +198,11 @@ export function SyncPanel({ state, mutate, subjects, go }) {
         </p>
       )}
       {s.error && <p role="alert">{s.error}</p>}
-      {state.auth === 'isu' && !s.linked && (
-        <p>Для обновления баллов выйдите из профиля и выберите «Войти через ИСУ».</p>
-      )}
+      {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      {state.auth === 'isu' && !s.linked && !s.busy && <p>Войдите заново для обновления баллов.</p>}
       {state.auth !== 'isu' && s.configured && !s.linked && mode !== 'connect' && (
         <>
-          <p>
-            Получайте баллы, разбивку по аттестациям и посещаемость каждый час. Можно запросить обновление
-            вручную.
-          </p>
           <button className="primary" disabled={busy} onClick={() => setMode('connect')}>
             <Link2 size={17} />
             Подключить ИСУ
@@ -262,76 +255,36 @@ export function SyncPanel({ state, mutate, subjects, go }) {
           </button>
         </form>
       )}
-      {s.linked && (
-        <button className="primary" disabled={busy || s.busy} onClick={() => post('refresh')}>
-          <RefreshCw size={17} />
-          Обновить сейчас
-        </button>
-      )}
-      {busy && <p role="status">Обрабатываем запрос…</p>}
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
-      {today && (
-        <details>
-          <summary>Сегодня</summary>{' '}
-          {today.map((l, i) => (
-            <p key={i}>
-              {l.slot}. {l.subject} · {l.type} {l.room}
-            </p>
-          ))}
+      {(children || !!s.last) && (
+        <details className="account-settings">
+          <summary>
+            <Settings2 size={18} />
+            Настройки аккаунта
+          </summary>
+          {children}
+          {!!s.last && mode !== 'disconnect' && (
+            <button className="inline" disabled={busy} onClick={() => setMode('disconnect')}>
+              <Unlink size={15} />
+              Отключить ИСУ
+            </button>
+          )}
+          {mode === 'disconnect' && (
+            <>
+              <p>
+                Удалить сеанс и полученные из ИСУ оценки с сервера группы? Участие в рейтинге прекратится.
+                Ручные расчёты останутся.
+              </p>
+              <div className="sync-actions">
+                <button className="secondary" disabled={busy} onClick={() => post('disconnect')}>
+                  Отключить
+                </button>
+                <button disabled={busy} onClick={() => setMode('')}>
+                  Отмена
+                </button>
+              </div>
+            </>
+          )}
         </details>
-      )}
-      {s.last && (
-        <label className="sync-check">
-          <input
-            type="checkbox"
-            checked={!s.share}
-            disabled={busy}
-            onChange={(e) => post('share', { enabled: !e.target.checked })}
-          />
-          Скрыть имя в рейтинге от всех, кроме администратора{' '}
-        </label>
-      )}
-      {s.configured && state.user.admin && (
-        <>
-          <button className="secondary" disabled={busy} onClick={() => post('ranking')}>
-            <RefreshCw size={17} />
-            Обновить рейтинг группы
-          </button>
-          <small>Обновление доступно раз в 10 минут. </small>
-        </>
-      )}
-      <div className="sync-actions">
-        <button className="inline" onClick={() => go('ranking')}>
-          <Trophy size={16} />
-          Рейтинг
-        </button>
-        <button className="inline" onClick={() => go('scores')}>
-          <GraduationCap size={17} />
-          Мои баллы
-        </button>
-      </div>
-      {s.last && mode !== 'disconnect' && (
-        <button className="inline" disabled={busy} onClick={() => setMode('disconnect')}>
-          <Unlink size={15} />
-          Отключить ИСУ
-        </button>
-      )}
-      {mode === 'disconnect' && (
-        <>
-          <p>
-            Удалить сеанс и полученные из ИСУ оценки с сервера группы? Участие в рейтинге прекратится. Ручные
-            расчёты останутся.
-          </p>
-          <div className="sync-actions">
-            <button className="secondary" disabled={busy} onClick={() => post('disconnect')}>
-              Отключить
-            </button>
-            <button disabled={busy} onClick={() => setMode('')}>
-              Отмена
-            </button>
-          </div>
-        </>
       )}
     </section>
   )

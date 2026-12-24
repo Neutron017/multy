@@ -103,6 +103,35 @@ try {
   await b('/api/login', 'POST', { name: 'Вася', pin, code: 'group' })
   assert((await admin('/api/login', 'POST', { name: 'Катя', pin, code: 'admin' })).user.admin)
   const peer = (await b('/api/state')).user.id
+  const profile = {
+    bio: 'Лабораторные по четвергам',
+    cover: 'city',
+    frame: 'orbit',
+    chatBg: 'tide',
+    rankBg: 'nebula',
+  }
+  await group.client()('/api/profile', 'PUT', profile, 401)
+  await a('/api/profile', 'PUT', { ...profile, frame: 'invalid' }, 400)
+  await a('/api/profile', 'PUT', { ...profile, rankBg: '__proto__' }, 400)
+  await a('/api/profile', 'PUT', { ...profile, chatBg: 'invalid' }, 400)
+  await a('/api/profile', 'PUT', { ...profile, cover: '__proto__' }, 400)
+  await a('/api/profile', 'PUT', { ...profile, bio: 'x'.repeat(141) }, 400)
+  await a('/api/profile', 'PUT', { ...profile, photo: 'invalid' }, 400)
+  await a('/api/profile', 'PUT', { ...profile, uid: peer, role: 'admin', name: 'Подмена' })
+  const viewer = await b('/api/state')
+  assert.deepEqual(
+    viewer.members.find((m) => m.id === s.user.id),
+    {
+      ...profile,
+      id: s.user.id,
+      avatar: null,
+      name: 'Ася',
+      role: 'student',
+    },
+  )
+  assert.equal(viewer.members.find((m) => m.id === peer).frame, null)
+  assert(viewer.ranking.filter((row) => !row.me).every((row) => !('id' in row)))
+  assert((await admin('/api/state')).ranking.some((row) => row.id === s.user.id))
   await a('/api/roles/' + peer, 'PUT', { role: 'leader' }, 403)
   await admin('/api/roles/' + peer, 'PUT', { role: 'leader' })
   assert.equal((await b('/api/state')).user.role, 'leader')
@@ -208,4 +237,3 @@ try {
 } finally {
   await isu.stop()
 }
-

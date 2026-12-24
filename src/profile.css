@@ -1,0 +1,343 @@
+.tone-city {
+  --cover: linear-gradient(118deg, #3241b8, #5973ff 48%, #8dddfc);
+  --tint: #e4e9ff;
+  --accent: #3f4dc5;
+}
+.tone-mint {
+  --cover: linear-gradient(125deg, #045667, #13ac9c 55%, #b5efad);
+  --tint: #d6f7ee;
+  --accent: #067263;
+}
+.tone-peach {
+  --cover: linear-gradient(120deg, #952f80, #fa757c 60%, #ffda88);
+  --tint: #ffe5e2;
+  --accent: #a33151;
+}
+.tone-night {
+  --cover: radial-gradient(ellipse at 70% 120%, #ee7cd8, #623aae 44%, #171d50 80%);
+  --tint: #ede3fe;
+  --accent: #6e36b8;
+}
+span.portrait {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: stretch;
+  width: var(--diameter);
+  height: var(--diameter);
+  font-size: var(--diameter);
+  border-radius: 50%;
+  padding: 0.075em;
+  vertical-align: middle;
+}
+.portrait .portrait-face {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  font-size: 0.345em;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+  background: var(--tint);
+  box-shadow: 0 0 0 0.075em white;
+}
+.portrait-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  min-height: 0;
+  min-width: 0;
+}
+.portrait.frame-none {
+  padding: 0;
+  background: none;
+}
+.frame-none .portrait-face {
+  box-shadow: none;
+}
+.frame-orbit {
+  background: conic-gradient(#4145ec, #de79ff, #6142fa, #56d4ff, #4145ec);
+}
+.frame-aurora {
+  background: conic-gradient(#10ba96, #b3ff4f, #00afbc, #1064cb, #10ba96);
+}
+.frame-ember {
+  background: conic-gradient(#fc4a48, #ffac45, #ffdf81, #ff487c, #ab27bd, #fc4a48);
+}
+.frame-gold {
+  background: linear-gradient(45deg, #ffae00, #ffe28a 33%, #bd7309 55%, #ffdb4f 75%, #c06a10);
+}
+.frame-frost {
+  background: repeating-conic-gradient(#3364b9, #7df2ff 20deg, #428bee 40deg);
+}
+.portrait > svg {
+  position: absolute;
+  width: 0.4em;
+  height: 0.4em;
+  right: -0.045em;
+  bottom: -0.01em;
+  color: #2775cf;
+  filter: drop-shadow(0 1px 1px #fff);
+}
+.frame-gold > svg {
+  color: #b46907;
+  top: -0.125em;
+  transform: rotate(22deg);
+}
+.profile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font-weight: 750;
+}
+.profile-link:hover {
+  color: var(--blue);
+}
+.profile-link:hover .portrait {
+  box-shadow: 0 0 0 3px #7185ff36;
+}
+.identity {
+  margin-bottom: 19px;
+}
+.identity-cover {
+  height: 104px;
+  border-radius: 16px;
+  overflow: hidden;
+  background:
+    url('/skyline.svg') center bottom / cover no-repeat,
+    var(--cover);
+  background-blend-mode: luminosity, normal;
+}
+.identity-actions {
+  margin: -47px 0 12px;
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  padding-left: 14px;
+}
+.identity-actions .portrait {
+  margin-right: auto;
+  box-shadow:
+    0 0 0 5px white,
+    0 6px 12px #17215220;
+}
+.identity-actions .secondary {
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.dialog .identity h3 {
+  margin: 0 0 7px;
+  font-size: 20px;
+  letter-spacing: -0.4px;
+}
+.identity-meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.identity-meta span {
+  color: var(--accent);
+  background: var(--tint);
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+.identity p {
+  margin: 13px 0 0;
+  white-space: pre-wrap;
+  font-size: 15px;
+  color: var(--ink);
+}
+.profile-message {
+  width: 100%;
+}
+.profile-edit {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  font-weight: 750;
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-edit .identity {
+  margin: 0;
+}
+.profile-edit fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.profile-edit legend {
+  width: 100%;
+  padding: 0;
+  margin-bottom: 9px;
+}
+.profile-edit legend small,
+.profile-edit > label small {
+  float: right;
+  color: var(--muted);
+  font-weight: 600;
+}
+.frame-list,
+.cover-list,
+.profile-save {
+  display: flex;
+  gap: 8px;
+}
+.frame-list button,
+.cover-list button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  height: 48px;
+  color: white;
+}
+.frame-list button {
+  background: var(--bg);
+  height: 54px;
+}
+.frame-list button[aria-pressed='true'],
+.cover-list button[aria-pressed='true'] {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.profile-edit textarea {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid #dfe4ed;
+  padding: 10px 12px;
+  resize: vertical;
+  font-size: 16px;
+  font-weight: 500;
+  margin-top: 7px;
+  outline-color: var(--blue);
+}
+.profile-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: white;
+  padding: 10px 0;
+  margin: -10px 0;
+  box-shadow: 0 -8px 8px #fff9;
+}
+.profile-save button {
+  flex: 1;
+}
+@media (max-height: 900px) {
+  .profile-edit {
+    gap: 12px;
+  }
+  .profile-edit .identity .identity-cover {
+    height: 86px;
+  }
+  .profile-edit .identity h3,
+  .profile-edit .identity-meta {
+    display: none;
+  }
+  .profile-edit .identity-actions {
+    margin-bottom: 0;
+  }
+}
+.profile-crop label {
+  display: grid;
+  grid-template-columns: 125px 1fr;
+  align-items: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+.profile-crop input {
+  min-width: 0;
+  accent-color: var(--blue);
+}
+.profile-edit [role='alert'] {
+  color: #bb223c;
+}
+.people .row {
+  flex-wrap: wrap;
+}
+.people .profile-link {
+  flex: 1;
+  min-width: 120px;
+  font-size: 14px;
+}
+.conversations .contact {
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+.conversations aside .contact button {
+  padding: 5px;
+  width: auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.conversations aside .contact button:last-child {
+  flex: 1;
+  align-self: stretch;
+}
+.thread h2 .profile-link {
+  font-size: 17px;
+}
+.bubbles .message {
+  display: flex;
+  gap: 9px;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+.bubbles .message article {
+  min-width: 0;
+  margin: 0;
+  max-width: calc(100% - 44px);
+}
+.message.own {
+  flex-direction: row-reverse;
+}
+.message small button {
+  font-weight: 800;
+  color: #474999;
+  text-align: left;
+}
+.message small button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 760px) {
+  .conversations .contact {
+    flex: none;
+    max-width: 240px;
+  }
+  .conversations aside .contact button:last-child {
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .bubbles {
+    padding: 10px;
+  }
+}
+@media (max-width: 400px) {
+  .frame-list {
+    gap: 5px;
+  }
+  .frame-list .portrait {
+    --diameter: 30px !important ;
+  }
+  .identity-actions {
+    padding-left: 6px;
+    gap: 4px;
+  }
+  .identity-actions .secondary {
+    padding: 9px 7px;
+  }
+}

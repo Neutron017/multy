@@ -1,4 +1,5 @@
 // Node 24. The demo and the private group never share a database.
+import { covers, frames, backgrounds } from './src/profile-options.mjs'
 import { setupSync } from './sync.mjs'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
@@ -48,6 +49,10 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, login TEXT UNIQUE, name TEXT, salt TEXT, hash BLOB, admin INTEGER
   );
+  CREATE TABLE IF NOT EXISTS profiles (
+    uid TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    bio TEXT NOT NULL, frame TEXT NOT NULL, cover TEXT NOT NULL, avatar TEXT UNIQUE, photo BLOB
+  );
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, uid TEXT REFERENCES users(id), expires INTEGER
   );
@@ -83,6 +88,14 @@ function transaction(fn) {
     throw error
   }
 }
+// Upgrade existing group databases without replacing photos or user records.
+transaction(() => {
+  const columns = all('PRAGMA table_info(profiles)')
+  for (const column of ['chatBg', 'rankBg']) {
+    if (!columns.some((c) => c.name === column))
+      db.exec(`ALTER TABLE profiles ADD COLUMN ${column} TEXT NOT NULL DEFAULT 'plain'`)
+  }
+})
 function save(kind, row, bytes) {
   run('INSERT INTO records VALUES (?,?,?,?)', row.id, kind, row.authorId, JSON.stringify(row))
   if (bytes) run('INSERT INTO files VALUES (?,?)', row.id, bytes)
@@ -264,8 +277,10 @@ function state(user) {
       ...(isuOnly ? { auth: 'isu' } : {}),
     }
   const members = all(
-    'SELECT u.id,u.name,u.admin,l.uid FROM users u LEFT JOIN leaders l ON u.id=l.uid ORDER BY u.name',
-  ).map((m) => ({ id: m.id, name: m.name, role: m.admin ? 'admin' : m.uid ? 'leader' : 'student' }))
+    `SELECT u.id,u.name,u.admin,l.uid,p.bio,p.frame,p.cover,p.avatar,p.chatBg,p.rankBg
+     FROM users u LEFT JOIN leaders l ON u.id=l.uid
+     LEFT JOIN profiles p ON u.id=p.uid ORDER BY u.name`,
+  ).map(({ admin, uid, ...m }) => ({ ...m, role: admin ? 'admin' : uid ? 'leader' : 'student' }))
   const result = {
     ...(fastEnabled
       ? { passkeyCount: get('SELECT count(*) as n FROM passkeys WHERE uid=?', user.id).n }
@@ -563,6 +578,57 @@ function sendFile(id, preview, res) {
   res.end(row.content)
 }
 
+async function updateProfile(req, user) {
+  const data = await body(req)
+  const bio = field(data.bio, 140)
+  const { frame, cover, photo, chatBg, rankBg } = data
+  for (const bg of [chatBg, rankBg]) {
+    check(bg === undefined || (typeof bg === 'string' && Object.hasOwn(backgrounds, bg)), 'Выберите фон')
+  }
+  check(typeof frame === 'string' && Object.hasOwn(frames, frame), 'Выберите рамку')
+  check(typeof cover === 'string' && Object.hasOwn(covers, cover), 'Выберите обложку')
+  let bytes = null
+  if (photo !== undefined && photo !== null) {
+    const invalid = 'Не удалось прочитать фото. Выберите другое изображение.'
+    check(typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,'), invalid)
+    const input = Buffer.from(photo.slice(23), 'base64')
+    check(input.length <= 160 * 1024 && input[0] === 255 && input[1] === 216, invalid)
+    const { default: sharp } = await import('sharp')
+    try {
+      // Only store a newly encoded, bounded image without the original metadata.
+      bytes = await sharp(input, { limitInputPixels: 512 * 512, failOn: 'warning' })
+        .rotate()
+        .resize(320, 320)
+        .jpeg({ quality: 87 })
+        .toBuffer()
+    } catch {
+      check(false, invalid)
+    }
+  }
+  check(current(req)?.id === user.id, 'Войдите в группу', 401)
+  transaction(() => {
+    run(
+      `INSERT INTO profiles(uid,bio,frame,cover) VALUES(?,?,?,?)
+         ON CONFLICT(uid) DO UPDATE SET bio=excluded.bio,frame=excluded.frame,cover=excluded.cover`,
+      user.id,
+      bio,
+      frame,
+      cover,
+    )
+    if (chatBg !== undefined || rankBg !== undefined)
+      run(
+        'UPDATE profiles SET chatBg=COALESCE(?,chatBg),rankBg=COALESCE(?,rankBg) WHERE uid=?',
+        chatBg ?? null,
+        rankBg ?? null,
+        user.id,
+      )
+    // An omitted photo keeps the current one. Explicit null removes it.
+    if (photo !== undefined)
+      run('UPDATE profiles SET avatar=?,photo=? WHERE uid=?', bytes ? randomUUID() : null, bytes, user.id)
+  })
+  return state(user)
+}
+
 async function api(req, res, path) {
   const [resource, id, action] = path.split('/').map(decodeURIComponent)
   const method = req.method
@@ -577,6 +643,14 @@ async function api(req, res, path) {
     return demo ? state(guest) : loggedOut(req)
   }
   check(user, 'Войдите в группу', 401)
+  if (path === 'profile' && method === 'PUT') return updateProfile(req, user)
+  if (resource === 'avatars' && id && method === 'GET') {
+    const row = get('SELECT photo FROM profiles WHERE avatar=?', id)
+    check(row?.photo, 'Фото не найдено', 404)
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': row.photo.length })
+    res.end(row.photo)
+    return
+  }
   if (path === 'forget' && method === 'POST' && isuOnly) {
     run('DELETE FROM remembered WHERE uid=?', user.id)
     run('DELETE FROM sessions WHERE uid=? AND token<>?', user.id, sessionKey(req))

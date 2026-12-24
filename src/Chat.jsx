@@ -1,19 +1,24 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { Send, Users, MessageCircle } from 'lucide-react'
-export const roles = { student: 'Ученик', admin: 'Администратор', leader: 'Староста' }
-export function Members({ state, mutate, go }) {
+import { ProfileLink, roles, surface } from './Profile'
+export function Members({ state, mutate, go, openProfile }) {
   return (
     <details className="people">
       <summary>Участники · {state.members.length}</summary>
       {state.members.map((m) => (
         <div className="row gap" key={m.id}>
-          <button
-            className="inline"
-            disabled={m.id === state.user.id}
-            onClick={() => go('chat', { peer: m.id })}
-          >
-            {m.name} {m.id !== state.user.id && <MessageCircle size={16} />}
-          </button>
+          <ProfileLink member={m} openProfile={openProfile} size={33}>
+            {m.name}
+          </ProfileLink>
+          {m.id !== state.user.id && (
+            <button
+              className="circle"
+              aria-label={'Написать — ' + m.name}
+              onClick={() => go('chat', { peer: m.id })}
+            >
+              <MessageCircle size={17} />
+            </button>
+          )}
           {state.user.admin && m.role !== 'admin' ? (
             <select
               aria-label={'Роль — ' + m.name}
@@ -31,7 +36,7 @@ export function Members({ state, mutate, go }) {
     </details>
   )
 }
-export function Chat({ state, action, clearAction }) {
+export function Chat({ state, action, clearAction, openProfile }) {
   const [peer, set] = useState(action?.peer || 'group')
   useEffect(() => {
     if (action?.peer) {
@@ -40,7 +45,7 @@ export function Chat({ state, action, clearAction }) {
     }
   }, [action])
   return (
-    <section>
+    <section className="chat-page">
       <div className="row head gap">
         <h1>Чат</h1>
       </div>
@@ -54,18 +59,20 @@ export function Chat({ state, action, clearAction }) {
           {state.members
             .filter((m) => m.id !== state.user.id)
             .map((m) => (
-              <button key={m.id} className={peer === m.id ? 'chosen' : ''} onClick={() => set(m.id)}>
-                <b>{m.name[0]}</b>
-                {m.name}
-              </button>
+              <div key={m.id} className={'contact' + (peer === m.id ? ' chosen' : '')}>
+                <ProfileLink member={m} openProfile={openProfile} size={34} />
+                <button onClick={() => set(m.id)}>{m.name}</button>
+              </div>
             ))}
         </aside>
-        <Room key={peer} peer={peer} state={state} />
+        <Room openProfile={openProfile} key={peer} peer={peer} state={state} />
       </div>
     </section>
   )
 }
-function Room({ peer, state }) {
+function Room({ peer, state, openProfile }) {
+  const members = new Map(state.members.map((m) => [m.id, m]))
+  const recipient = members.get(peer)
   const [items, update] = useState([]),
     [text, write] = useState(''),
     [error, fail] = useState(''),
@@ -116,7 +123,15 @@ function Room({ peer, state }) {
   }, [items])
   return (
     <div className="card thread">
-      <h2>{peer === 'group' ? 'Общий чат' : state.members.find((m) => m.id === peer)?.name}</h2>
+      <h2>
+        {recipient ? (
+          <ProfileLink member={recipient} openProfile={openProfile}>
+            {recipient.name}
+          </ProfileLink>
+        ) : (
+          'Общий чат'
+        )}
+      </h2>
       <div
         className="bubbles"
         ref={box}
@@ -131,20 +146,32 @@ function Room({ peer, state }) {
           </button>
         )}
         {loaded && !items.length && <p>Здесь пока нет сообщений</p>}
-        {items.map((m) => (
-          <article key={m.id} className={m.sender === state.user.id ? 'mine' : ''}>
-            <small>
-              {m.sender === state.user.id ? 'Вы' : m.name} ·{' '}
-              {new Date(m.created).toLocaleString('ru-RU', {
-                day: 'numeric',
-                month: 'short',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </small>
-            <div>{m.content}</div>
-          </article>
-        ))}
+        {items.map((m) => {
+          const mine = m.sender === state.user.id
+          const author = members.get(m.sender)
+          return (
+            <div key={m.id} className={'message' + (mine ? ' own' : '')}>
+              {author && <ProfileLink member={author} openProfile={openProfile} size={34} />}
+              <article className={(mine ? 'mine' : '') + surface(author?.chatBg)}>
+                <small>
+                  {author ? (
+                    <button onClick={() => openProfile(author.id)}>{mine ? 'Вы' : author.name}</button>
+                  ) : (
+                    m.name
+                  )}{' '}
+                  ·{' '}
+                  {new Date(m.created).toLocaleString('ru-RU', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </small>
+                <div>{m.content}</div>
+              </article>
+            </div>
+          )
+        })}
       </div>
       {error && <small role="alert">{error}</small>}
       <form

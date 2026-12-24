@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { readFileSync as read, writeFileSync as write, mkdirSync, copyFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync as read, writeFileSync as write, mkdirSync, copyFileSync, readdirSync } from 'node:fs'
 const assets = {}
 for (const folder of ['dist/client', 'seed-files']) {
   for (const file of readdirSync(folder, { recursive: true, withFileTypes: true })) {
@@ -17,8 +17,10 @@ for (const folder of ['dist/client', 'seed-files']) {
     assets['/' + name.replace(/^dist\/client\//, '')] = [type, read(name).toString('base64')]
   }
 }
-mkdirSync('dist/.openai', { recursive: true })
-copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json')
+if (existsSync('.openai/hosting.json')) {
+  mkdirSync('dist/.openai', { recursive: true })
+  copyFileSync('.openai/hosting.json', 'dist/.openai/hosting.json')
+}
 await build({
   stdin: {
     resolveDir: process.cwd(),

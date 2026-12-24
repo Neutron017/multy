@@ -35,10 +35,10 @@ import {
   ClipboardList,
   University,
   ArrowUpRight,
-  UserRound,
   LogOut,
 } from 'lucide-react'
-import { Chat, Members, roles } from './Chat'
+import { Chat, Members } from './Chat'
+import { Avatar, EditProfile, ProfileCard, roles } from './Profile'
 import { MessagesSquare } from 'lucide-react'
 import Schedule from './Schedule'
 import Scores from './Scores'
@@ -306,7 +306,11 @@ function App() {
   const pending = state.posts
     .filter((p) => !state.done.includes(p.id) && (p.kind !== 'notice' || p.due))
     .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'))
+  const self = state.members?.find((m) => m.id === state.user.id) || state.user
+  const selected = modal?.memberId && state.members?.find((m) => m.id === modal.memberId)
+  const openProfile = (id) => show(id === state.user.id ? 'profile' : { memberId: id })
   const props = {
+    openProfile,
     components: { Icon, Section, Dialog, Meter },
     state,
     subjects,
@@ -348,17 +352,7 @@ function App() {
               {!!pending.length && <i />}
             </button>
             <button className="account" aria-label="Профиль" onClick={() => show('profile')}>
-              <span>
-                {state.demo ? (
-                  <UserRound size={21} />
-                ) : (
-                  state.user.name
-                    .split(' ')
-                    .map((s) => s[0])
-                    .join('')
-                    .slice(0, 2)
-                )}
-              </span>
+              <Avatar member={self} />
               <ChevronDown size={16} />
             </button>
           </div>
@@ -384,33 +378,55 @@ function App() {
       <footer className="wrap row foot">
         <span>Мульты · ИСТ-25ПИШ {state.demo ? '· Демо' : ''}</span>
       </footer>
+      {selected && (
+        <Dialog title="Профиль" close={close}>
+          <ProfileCard member={selected} {...props} />
+        </Dialog>
+      )}
+      {modal === 'editProfile' && state.members && (
+        <Dialog title="Оформление" close={() => show('profile')}>
+          <EditProfile member={self} mutate={mutate} close={() => show('profile')} />
+        </Dialog>
+      )}
       {modal === 'profile' && (
-        <Dialog title={state.user.name} close={close}>
-          <p>ИСТ-25ПИШ · {roles[state.user.role] || 'Ученик'}</p>
-          {state.members && <Members {...props} />} {state.hosted && <Group {...props} />}
-          {state.auth === 'isu' && state.rememberUntil && (
-            <div className="remember-panel">
-              <small>Быстрый вход до {new Date(state.rememberUntil).toLocaleDateString('ru-RU')}</small>
-              <button
-                type="button"
-                className="inline"
-                onClick={async () => {
-                  if (!confirm('Отключить быстрый вход по паролю и завершить другие сеансы?')) return
-                  try {
-                    await mutate('/api/forget', 'POST', {})
-                    toast('Быстрый вход отключён')
-                  } catch {}
-                }}
-              >
-                Забыть браузер
-              </button>
-            </div>
+        <Dialog title={state.members ? 'Мой профиль' : state.user.name} close={close}>
+          {state.members ? (
+            <>
+              <ProfileCard member={self} own {...props} />
+              <Members {...props} />
+            </>
+          ) : (
+            <p>ИСТ-25ПИШ · {roles[state.user.role] || 'Ученик'}</p>
           )}
-          <FastLogin {...props} />
-          <SyncPanel {...props} />
+          {state.hosted && <Group {...props} />}
+          <SyncPanel {...props}>
+            {state.rememberUntil || supportsKeys(state) ? (
+              <>
+                {state.auth === 'isu' && state.rememberUntil && (
+                  <div className="remember-panel">
+                    <small>Быстрый вход до {new Date(state.rememberUntil).toLocaleDateString('ru-RU')}</small>
+                    <button
+                      type="button"
+                      className="inline"
+                      onClick={async () => {
+                        if (!confirm('Отключить быстрый вход по паролю и завершить другие сеансы?')) return
+                        try {
+                          await mutate('/api/forget', 'POST', {})
+                          toast('Быстрый вход отключён')
+                        } catch {}
+                      }}
+                    >
+                      Забыть браузер
+                    </button>
+                  </div>
+                )}
+                <FastLogin {...props} />
+              </>
+            ) : null}
+          </SyncPanel>
           {!state.demo && !state.hosted && (
             <button
-              className="secondary"
+              className="secondary profile-exit"
               onClick={async () => {
                 await mutate('/api/logout', 'POST', {})
                 go('home')
@@ -777,11 +793,13 @@ function keyError(e) {
   if (e.name === 'InvalidStateError') return 'На этом устройстве ключ уже добавлен.'
   return e.name === 'Error' ? e.message : 'Не удалось подтвердить ключ. Войдите через ИСУ.'
 }
+function supportsKeys(state) {
+  return state.passkeyCount != null && location.hostname !== '127.0.0.1' && !!window.PublicKeyCredential
+}
 function FastLogin({ state, mutate }) {
   const [pending, setPending] = useState(false),
     [note, setNote] = useState('')
-  if (state.passkeyCount == null || location.hostname === '127.0.0.1' || !window.PublicKeyCredential)
-    return null
+  if (!supportsKeys(state)) return null
   async function manage(remove) {
     if (remove && !confirm('Удалить все ключи и завершить другие сеансы «Мультов»?')) return
     setPending(true)
@@ -798,12 +816,7 @@ function FastLogin({ state, mutate }) {
   }
   return (
     <div className="fast-login">
-      <h3>Ключи доступа</h3>
-      <p>
-        {state.passkeyCount
-          ? 'Подключено ключей · ' + state.passkeyCount
-          : 'Вход без ожидания ИСУ через телефон или Windows Hello.'}
-      </p>
+      <h3>Ключи доступа · {state.passkeyCount}</h3>
       <button className="secondary" disabled={pending} onClick={() => manage(false)}>
         Добавить ключ
       </button>

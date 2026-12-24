@@ -20,18 +20,19 @@ const open = (key, uid, bytes) => {
 
 export function ranking(entries, subjects) {
   const rows = []
-  for (const { name, me, values } of entries) {
+  for (const { id, name, me, values } of entries) {
+    const member = id ? { id, name, me } : { name, me }
     if (
       !subjects.length ||
       !subjects.every(
         (s) => Object.hasOwn(values, s) && Number.isFinite(values[s].base) && Number.isFinite(values[s].att),
       )
     ) {
-      rows.push({ name, me, average: null, place: null })
+      rows.push({ ...member, average: null, place: null })
       continue
     }
     const average = clean(subjects.reduce((sum, s) => sum + score(values[s]), 0) / subjects.length)
-    rows.push({ name, me, average })
+    rows.push({ ...member, average })
   }
   rows.sort((a, b) => (b.average ?? -1) - (a.average ?? -1))
   for (let i = 0; i < rows.length && rows[i].average !== null; i++)
@@ -64,7 +65,7 @@ export function setupSync({ db, demo, secret, fetcher = readISU, now = Date.now 
     const entries = list(
       'SELECT u.id,u.name,i.share,i.snapshot,i.last FROM users u LEFT JOIN isu i ON u.id=i.uid ORDER BY u.rowid',
     ).map((r) => ({
-      name: r.share || admin || r.id === uid ? r.name : 'Имя скрыто',
+      ...(r.share || admin || r.id === uid ? { id: r.id, name: r.name } : { name: 'Имя скрыто' }),
       me: r.id === uid,
       values: r.last >= now() - 24 * HOUR ? JSON.parse(r.snapshot || '{}') : {},
     }))

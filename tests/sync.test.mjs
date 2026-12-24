@@ -130,7 +130,7 @@ test('Рейтинг берёт только полный подтверждён
     a = t.api
   await a.request('a', 'connect', account, true)
   await a.request('a', 'share', { enabled: true }, true)
-  assert.deepEqual(a.info('b').ranking[0], { name: 'Студент a', me: false, place: 1, average: 67.5 })
+  assert.deepEqual(a.info('b').ranking[0], { id: 'a', name: 'Студент a', me: false, place: 1, average: 67.5 })
   const read = () =>
     JSON.parse(
       t.db.prepare("SELECT payload FROM scores WHERE uid='a' AND subject=?").get(subjects[0]).payload,

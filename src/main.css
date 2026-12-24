@@ -191,17 +191,6 @@ nav .current:hover {
   margin-left: 9px;
   border-radius: 30px;
 }
-.account span {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #e2e8ff;
-  color: #3855c0;
-  width: 38px;
-  height: 38px;
-  font-size: 14px;
-  font-weight: 800;
-}
 main.wrap {
   padding-top: 28px;
   min-height: 70vh;
@@ -716,10 +705,6 @@ main.wrap {
   .brand {
     font-size: 0;
   }
-  .account span {
-    width: 33px;
-    height: 33px;
-  }
   .tools .circle {
     width: 34px;
   }
@@ -746,10 +731,6 @@ main.wrap {
   }
   .account {
     margin-left: 0;
-  }
-  .account span {
-    width: 34px;
-    height: 34px;
   }
   .tools {
     gap: 1px;
@@ -1037,12 +1018,6 @@ main.wrap {
   border-radius: 12px;
   width: 100%;
   text-align: left;
-}
-.conversations aside b {
-  background: #e8eaff;
-  border-radius: 50%;
-  padding: 5px 10px;
-  color: #444abc;
 }
 .conversations aside .chosen {
   background: #efefff;

@@ -73,18 +73,6 @@
 .rating-name b {
   overflow-wrap: anywhere;
 }
-.rating-name span {
-  display: grid;
-  place-items: center;
-  width: 39px;
-  height: 39px;
-  background: #e8efff;
-  color: #4567d6;
-  font-size: 14px;
-  font-weight: 800;
-  border-radius: 50%;
-  flex: none;
-}
 .rating-aside {
   padding-bottom: 22px;
   gap: 12px;
@@ -107,10 +95,10 @@
 }
 .syncbox {
   border-radius: 16px;
-  padding: 16px;
-  background: #f2f5fc;
-  margin: 0 0 24px;
-  gap: 13px;
+  background: #f5f7fc;
+  margin: 8px 0 14px;
+  gap: 0;
+  padding: 0 14px;
 }
 .syncbox h3,
 .syncbox p {
@@ -206,11 +194,6 @@
     width: 28px;
     height: 28px;
   }
-  .rating-name span {
-    width: 32px;
-    height: 32px;
-    font-size: 12px;
-  }
   .rating-row > strong:last-child {
     font-size: 16px;
   }
@@ -241,4 +224,114 @@
     content: 'Пары';
     font-size: 11px;
   }
+}
+
+.dialog .syncbox {
+  padding: 0 14px;
+  font-size: 14px;
+}
+.dialog .syncbox p {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.people summary {
+  min-height: 44px;
+  line-height: 44px;
+  font-size: 14px;
+}
+.score-update,
+.privacy-control,
+.account-settings summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 50px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.score-update {
+  cursor: auto;
+  padding: 10px 0;
+}
+.score-update .secondary {
+  padding: 9px 12px;
+  min-height: 44px;
+  background: white;
+}
+.score-update small {
+  display: block;
+  color: #606a81;
+  font-size: 12px;
+  font-weight: 500;
+}
+.privacy-control,
+.account-settings {
+  border-top: 1px solid #e0e5f1;
+}
+.privacy-control input {
+  appearance: none;
+  cursor: pointer;
+  margin: 0;
+  width: 44px;
+  height: 26px;
+  background: #afb8cc;
+  border-radius: 20px;
+  flex: none;
+  padding: 3px;
+}
+.privacy-control input:before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #1c255a38;
+}
+.privacy-control input:checked {
+  background: var(--blue);
+}
+.privacy-control input:checked:before {
+  transform: translateX(18px);
+}
+.privacy-control input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.account-settings summary {
+  justify-content: flex-start;
+}
+.account-settings summary::-webkit-details-marker {
+  display: none;
+}
+.account-settings summary:after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border: solid currentColor;
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg);
+  margin-right: 5px;
+}
+.account-settings[open] summary:after {
+  transform: rotate(225deg);
+}
+.account-settings[open] {
+  padding-bottom: 10px;
+}
+.account-settings .inline {
+  min-height: 42px;
+}
+.account-settings .fast-login {
+  margin: 6px 0;
+  background: white;
+}
+.profile-exit {
+  width: 100%;
+  margin-top: 12px;
+  min-height: 44px;
+  color: #ac3749;
 }
