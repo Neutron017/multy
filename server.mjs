@@ -1,4 +1,5 @@
 // Node 24. The demo and the private group never share a database.
+import { pack, effects, sounds, sampleRate, maxSeconds } from './src/stickers.mjs'
 import { covers, frames, backgrounds } from './src/profile-options.mjs'
 import { setupSync } from './sync.mjs'
 import { createServer } from 'node:http'
@@ -64,6 +65,10 @@ db.exec(`
   );
   CREATE TABLE IF NOT EXISTS leaders(uid TEXT PRIMARY KEY REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT, sender TEXT REFERENCES users(id), content TEXT, created INTEGER);
+  CREATE TABLE IF NOT EXISTS stickers (
+    id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), name TEXT, effect TEXT, sound TEXT,
+    image BLOB NOT NULL, audio BLOB, removed INTEGER DEFAULT 0
+  );
   CREATE INDEX IF NOT EXISTS chat_history ON messages(room,id);
   CREATE TABLE IF NOT EXISTS marks (
     uid TEXT REFERENCES users(id), id TEXT REFERENCES records(id) ON DELETE CASCADE,
@@ -90,6 +95,9 @@ function transaction(fn) {
 }
 // Upgrade existing group databases without replacing photos or user records.
 transaction(() => {
+  if (!all('PRAGMA table_info(messages)').some((c) => c.name === 'sticker'))
+    db.exec('ALTER TABLE messages ADD COLUMN sticker TEXT')
+  db.exec('CREATE INDEX IF NOT EXISTS sticker_rooms ON messages(sticker,room)')
   const columns = all('PRAGMA table_info(profiles)')
   for (const column of ['chatBg', 'rankBg']) {
     if (!columns.some((c) => c.name === column))
@@ -317,14 +325,14 @@ function state(user) {
   return Object.assign(result, sync.info(user.id, user.admin), isuOnly ? { auth: 'isu' } : {})
 }
 
-async function body(req, multipart = false) {
+async function body(req, multipart = false, capacity = 30 * MB) {
   const type = req.headers['content-type'] || ''
   check(
     type.split(';')[0].trim().toLowerCase() === (multipart ? 'multipart/form-data' : 'application/json'),
     'Неверный формат данных',
     415,
   )
-  const limit = multipart ? 30 * MB + 65536 : 256 * 1024
+  const limit = multipart ? capacity + 65536 : 256 * 1024
   const chunks = []
   let total = 0
   check(!(Number(req.headers['content-length']) > limit), 'Слишком большой запрос', 413)
@@ -561,12 +569,16 @@ function issueSession(req, res, id, ttl = lifetime) {
   return digest(token)
 }
 
+function checkSpace(extra) {
+  const { used } = get(`SELECT coalesce((SELECT sum(length(content)) FROM files),0)
+       + coalesce((SELECT sum(length(image)+coalesce(length(audio),0)) FROM stickers),0) AS used`)
+  check(used + extra <= quota, 'Закончилось место для материалов группы', 507)
+}
 async function addMaterial(data, user) {
   const row = materialRecord(data, user)
   const bytes = Buffer.from(await data.file.arrayBuffer())
   transaction(() => {
-    const { used } = get('SELECT coalesce(sum(length(content)),0) AS used FROM files')
-    check(used + bytes.length <= quota, 'Закончилось место для материалов группы', 507)
+    checkSpace(bytes.length)
     save('materials', row, bytes)
   })
 }
@@ -629,6 +641,92 @@ async function updateProfile(req, user) {
   return state(user)
 }
 
+async function stickers(req, res, user, id, action) {
+  const mine = () =>
+    all('SELECT id,name,effect,sound FROM stickers WHERE owner=? AND removed=0 ORDER BY rowid DESC', user.id)
+  if (!id && req.method === 'GET') return mine()
+  if (!id && req.method === 'POST') {
+    const { name, effect, sound, image, audio } = await body(req, true, 2 * MB)
+    const title = field(name, 32, true)
+    check(typeof effect === 'string' && Object.hasOwn(effects, effect), 'Выберите эффект')
+    check(typeof sound === 'string' && (Object.hasOwn(sounds, sound) || sound === 'custom'), 'Выберите звук')
+    check(image instanceof File && image.size && image.size <= MB, 'Выберите изображение до 1 МБ')
+    let pcm = null
+    if (sound === 'custom') {
+      check(
+        audio instanceof File &&
+          audio.size > 0 &&
+          audio.size % 2 === 0 &&
+          audio.size <= sampleRate * maxSeconds * 2,
+        'Проверьте звук',
+      )
+      pcm = Buffer.from(await audio.arrayBuffer())
+    }
+    const { default: sharp } = await import('sharp')
+    let bytes
+    try {
+      const input = sharp(Buffer.from(await image.arrayBuffer()), { limitInputPixels: 1024 * 1024 })
+      check(['png', 'jpeg', 'webp'].includes((await input.metadata()).format))
+      bytes = await input
+        .rotate()
+        .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 90 })
+        .toBuffer()
+    } catch {
+      check(false, 'Не удалось открыть картинку')
+    }
+    check(current(req)?.id === user.id, 'Войдите в группу', 401)
+    const key = randomUUID()
+    transaction(() => {
+      check(mine().length < 48, 'В наборе уже 48 стикеров. Уберите один из них.', 409)
+      checkSpace(bytes.length + (pcm?.length || 0))
+      run(
+        'INSERT INTO stickers(id,owner,name,effect,sound,image,audio) VALUES(?,?,?,?,?,?,?)',
+        key,
+        user.id,
+        title,
+        effect,
+        sound,
+        bytes,
+        pcm,
+      )
+    })
+    return mine()
+  }
+  if (id && !action && req.method === 'DELETE') {
+    transaction(() => {
+      check(
+        run('UPDATE stickers SET removed=1 WHERE id=? AND owner=?', id, user.id).changes,
+        'Стикер не найден',
+        404,
+      )
+      // Keep media only while referenced by chat history.
+      run('DELETE FROM stickers WHERE id=? AND NOT EXISTS(SELECT 1 FROM messages WHERE sticker=?)', id, id)
+    })
+    return mine()
+  }
+  if (id && req.method === 'GET' && ['image', 'audio'].includes(action)) {
+    // Private stickers can only be loaded by their creator and actual recipients.
+    const row = get(
+      `SELECT ${action} AS bytes FROM stickers s WHERE s.id=? AND
+      (s.owner=? OR EXISTS(SELECT 1 FROM messages m WHERE m.sticker=s.id AND
+      (m.room='group' OR m.room=?||':'||s.owner OR m.room=s.owner||':'||?)))`,
+      id,
+      user.id,
+      user.id,
+      user.id,
+    )
+    check(row?.bytes, 'Стикер не найден', 404)
+    res.writeHead(200, {
+      'Content-Type': action === 'image' ? 'image/webp' : 'application/octet-stream',
+      'Content-Length': row.bytes.length,
+    })
+    res.end(row.bytes)
+    return
+  }
+  check(false, 'Стикер не найден', 404)
+}
+
 async function api(req, res, path) {
   const [resource, id, action] = path.split('/').map(decodeURIComponent)
   const method = req.method
@@ -643,6 +741,7 @@ async function api(req, res, path) {
     return demo ? state(guest) : loggedOut(req)
   }
   check(user, 'Войдите в группу', 401)
+  if (resource === 'stickers') return stickers(req, res, user, id, action)
   if (path === 'profile' && method === 'PUT') return updateProfile(req, user)
   if (resource === 'avatars' && id && method === 'GET') {
     const row = get('SELECT photo FROM profiles WHERE avatar=?', id)
@@ -675,20 +774,34 @@ async function api(req, res, path) {
     )
     const room = id === 'group' ? 'group' : [user.id, id].sort().join(':')
     if (method === 'POST') {
-      const { text } = await body(req)
-      check(typeof text === 'string' && text.trim() && text.length <= 3000, 'Введите до 3000 символов', 400)
+      check(!action)
+      const { text, sticker } = await body(req)
+      if (sticker !== undefined) {
+        check(
+          text === undefined &&
+            typeof sticker === 'string' &&
+            (Object.hasOwn(pack, sticker) ||
+              get('SELECT id FROM stickers WHERE id=? AND owner=? AND removed=0', sticker, user.id)),
+          'Стикер недоступен',
+          400,
+        )
+      } else
+        check(typeof text === 'string' && text.trim() && text.length <= 3000, 'Введите до 3000 символов', 400)
       run(
-        'INSERT INTO messages(room,sender,content,created) VALUES(?,?,?,?)',
+        'INSERT INTO messages(room,sender,content,created,sticker) VALUES(?,?,?,?,?)',
         room,
         user.id,
-        text.trim(),
+        sticker ? 'Стикер' : text.trim(),
         Date.now(),
+        sticker ?? null,
       )
     }
     const before = Number(action || Number.MAX_SAFE_INTEGER)
     check(Number.isSafeInteger(before) && before > 0, 'Неверный номер сообщения', 400)
     const rows = all(
-      'SELECT m.id,u.name,m.sender,m.content,m.created FROM messages m JOIN users u ON u.id=m.sender WHERE room=? AND m.id<? ORDER BY m.id DESC LIMIT 51',
+      `SELECT m.id,u.name,m.sender,m.content,m.created,m.sticker,s.name AS stickerName,s.effect,s.sound
+       FROM messages m JOIN users u ON u.id=m.sender LEFT JOIN stickers s ON s.id=m.sticker
+       WHERE room=? AND m.id<? ORDER BY m.id DESC LIMIT 51`,
       room,
       before,
     )

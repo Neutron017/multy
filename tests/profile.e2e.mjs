@@ -112,6 +112,112 @@ try {
   await button(friend, 'Отправить').click()
   await friend.locator('.bubbles .own').waitFor()
   assert.equal((await (await student.request.get(url + '/api/chat/group')).json()).messages.length, 1)
+  // Only test accounts in this temporary group ever receive these stickers.
+  // Observe the signal at the Web Audio output in this isolated browser.
+  await friend.evaluate(() => {
+    const connect = AudioNode.prototype.connect
+    window.peak = 0
+    AudioNode.prototype.connect = function (target, ...args) {
+      if (target instanceof AudioDestinationNode) {
+        const meter = this.context.createAnalyser()
+        connect.call(this, meter)
+        const samples = new Float32Array(meter.fftSize)
+        const interval = setInterval(() => {
+          meter.getFloatTimeDomainData(samples)
+          window.peak = Math.max(window.peak, ...samples)
+        }, 20)
+        setTimeout(() => clearInterval(interval), 1300)
+      }
+      return connect.call(this, target, ...args)
+    }
+  })
+  const sheet = friend.locator('.sticker-sheet')
+  const pick = (name) => button(sheet, name).click()
+  const openPack = () => button(friend, 'Стикеры').click()
+  await friend.locator('.composer textarea').fill('черновик')
+  await openPack()
+  await pick('Зачёт!')
+  await friend.waitForFunction(() => window.peak > 0.005)
+  await snap(friend, 'stickers')
+  await pick('Отправить')
+  await friend.locator('.sticker-post').waitFor()
+  assert.equal(await friend.locator('.composer textarea').inputValue(), 'черновик')
+  await button(friend, 'Воспроизвести — Зачёт!').click()
+  await friend.locator('.effect-stage .in-motion').waitFor()
+  await friend.waitForFunction(() =>
+    [...document.querySelectorAll('.effect-stage i')].some((i) => Number(getComputedStyle(i).opacity) > 0.6),
+  )
+  await snap(friend, 'sticker-stage')
+  await button(friend, 'Закрыть анимацию').click()
+  await button(friend, 'Воспроизвести — Зачёт!').click()
+  await friend.locator('.effect-stage').waitFor({ state: 'detached' })
+  await openPack()
+  await pick('Мои')
+  await pick('Создать')
+  await sheet
+    .locator('input[accept^="image"]')
+    .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer })
+  await sheet.locator('.draft-art img').waitFor()
+  await sheet.locator('input[placeholder]').fill('Мой стикер')
+  await sheet.locator('select').first().selectOption('pulse')
+  const wave = Buffer.alloc(44 + 16000)
+  wave.write('RIFF')
+  wave.writeUInt32LE(wave.length - 8, 4)
+  wave.write('WAVEfmt ', 8)
+  wave.writeUInt32LE(16, 16)
+  wave.writeUInt16LE(1, 20)
+  wave.writeUInt16LE(1, 22)
+  wave.writeUInt32LE(16000, 24)
+  wave.writeUInt32LE(32000, 28)
+  wave.writeUInt16LE(2, 32)
+  wave.writeUInt16LE(16, 34)
+  wave.write('data', 36)
+  wave.writeUInt32LE(16000, 40)
+  for (let i = 0; i < 8000; i++) wave.writeInt16LE(2000 * Math.sin(i * 0.17), 44 + i * 2)
+  await sheet
+    .locator('input[accept^="audio"]')
+    .setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: wave })
+  await sheet.getByText('Заменить звук', { exact: false }).waitFor()
+  await snap(friend, 'sticker-studio')
+  await pick('Сохранить стикер')
+  await pick('Мой стикер')
+  const [custom] = await (await friend.request.get(url + '/api/stickers')).json()
+  const media = url + '/api/stickers/' + custom.id
+  assert.equal((await student.request.get(media + '/image')).status(), 404)
+  await pick('Отправить')
+  await friend.locator('.sticker-post img').waitFor()
+  await snap(friend, 'sticker-chat')
+  assert.equal((await student.request.get(media + '/image')).status(), 200)
+  assert.equal((await admin.request.get(media + '/audio')).status(), 404)
+  assert.equal((await admin.request.get(media + '/image')).status(), 404)
+  assert.equal(
+    (await admin.request.post(url + '/api/chat/group', { data: { sticker: custom.id } })).status(),
+    400,
+  )
+  await friend.evaluate(() => {
+    window.peak = 0
+  })
+  const played = friend.waitForResponse((r) => r.url() === media + '/audio')
+  await button(friend, 'Воспроизвести — Мой стикер').click()
+  assert.equal((await played).status(), 200)
+  await friend.waitForFunction(() => window.peak > 0.005)
+  await friend.locator('.sticker-post .in-motion').waitFor()
+  await friend.locator('.sticker-post .in-motion').waitFor({ state: 'detached' })
+  await button(friend, 'Выключить звук стикеров').click()
+  await friend.reload()
+  await button(friend, 'Включить звук стикеров').waitFor()
+  await friend.setViewportSize({ width: 320, height: 640 })
+  await openPack()
+  await pick('Работает!')
+  await snap(friend, 'sticker-small')
+  await pick('Отправить')
+  await friend.locator('.sticker-post').waitFor()
+  assert.equal(
+    (await admin.request.get(url + '/api/chat/group').then((r) => r.json())).messages.at(-1).sticker,
+    'code',
+  )
+  assert.equal((await friend.request.delete(media)).status(), 200)
+  assert.equal((await student.request.get(media + '/audio')).status(), 200)
   await admin.setViewportSize({ width: 1280, height: 850 })
   await admin.goto(url + '/#ranking')
   await admin.locator('.rating-row .frame-gold img').waitFor()
@@ -127,7 +233,9 @@ try {
   await student.request.put(url + '/api/profile', { data: { ...data, photo: null } })
   assert.equal((await student.request.get(url + source)).status(), 404)
   assert.deepEqual(errors, [])
-  console.log('OK: editor, avatar persistence, access, chat, DM, ranking, privacy, removal')
+  console.log(
+    'OK: editor, avatar persistence, access, chat, DM, ranking, privacy, removal, custom stickers and audio playback',
+  )
 } finally {
   await browser?.close()
   if (proc.exitCode === null) {

@@ -142,6 +142,12 @@ try {
   assert.equal((await admin('/api/chat/' + s.user.id)).messages.length, 0)
   await a('/api/chat/group', 'POST', { text: 'public' })
   assert.equal((await admin('/api/chat/group')).messages[0].content, 'public')
+  await group.client()('/api/stickers', 'GET', undefined, 401)
+  await a('/api/chat/group', 'POST', { sticker: '__proto__' }, 400)
+  await a('/api/chat/group', 'POST', { sticker: 'pass', text: 'mixed' }, 400)
+  await a('/api/chat/group', 'POST', { sticker: 'pass' })
+  assert.equal((await b('/api/chat/group')).messages.at(-1).sticker, 'pass')
+  assert.equal((await b('/api/chat/' + s.user.id)).messages.length, 1)
   for (const type of ['attestation', 'exam']) {
     const f = file()
     f.set('type', type)
