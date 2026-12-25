@@ -5,13 +5,14 @@ import {
   FileButton,
   Media,
   MessageActions,
+  Pins,
   Quoted,
   ReactionBar,
   Recorder,
   preview,
 } from './ChatMedia'
 import { mediaNames } from './chat-options.mjs'
-import { Mic, MoreHorizontal, X, Send, Users, MessageCircle } from 'lucide-react'
+import { Forward, Pin, Mic, MoreHorizontal, X, Send, Users, MessageCircle } from 'lucide-react'
 import { ProfileLink, roles, surface } from './Profile'
 export function Members({ state, mutate, go, openProfile }) {
   return (
@@ -48,7 +49,7 @@ export function Members({ state, mutate, go, openProfile }) {
     </details>
   )
 }
-export function Chat({ state, action, clearAction, openProfile }) {
+export function Chat({ state, action, clearAction, openProfile, toast }) {
   const [peer, set] = useState(action?.peer || 'group')
   useEffect(() => {
     if (action?.peer) {
@@ -77,12 +78,12 @@ export function Chat({ state, action, clearAction, openProfile }) {
               </div>
             ))}
         </aside>
-        <Room openProfile={openProfile} key={peer} peer={peer} state={state} />
+        <Room toast={toast} openProfile={openProfile} key={peer} peer={peer} state={state} />
       </div>
     </section>
   )
 }
-function Room({ peer, state, openProfile }) {
+function Room({ peer, state, openProfile, toast }) {
   const members = new Map(state.members.map((m) => [m.id, m]))
   const recipient = members.get(peer)
   const [items, update] = useState([]),
@@ -96,6 +97,10 @@ function Room({ peer, state, openProfile }) {
     [file, attach] = useState(null),
     [recording, record] = useState(false),
     [counts, setCounts] = useState({})
+  const [pins, setPins] = useState([]),
+    [canPin, allowPin] = useState(false)
+  const pinned = new Set(pins.map((m) => m.id))
+  const revision = useRef(null)
   const box = useRef(),
     stick = useRef(true),
     first = useRef(Infinity),
@@ -110,11 +115,12 @@ function Room({ peer, state, openProfile }) {
   function bottom() {
     if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight
   }
-  async function load({ before, sticker, change, send = false } = {}) {
+  async function load({ before, sticker, change, send = false, operation } = {}) {
     const sequence = ++generation.current
     const headers = {}
+    if (revision.current !== null) headers['X-Chat-Revision'] = String(revision.current)
     if (Number.isFinite(first.current)) headers['X-Chat-First'] = String(first.current)
-    let body
+    let body = operation?.body
     if (change) body = { emoji: change.emoji }
     if (send) {
       if (file && !sticker) {
@@ -129,15 +135,16 @@ function Room({ peer, state, openProfile }) {
       body = JSON.stringify(body)
     }
     try {
-      const path = change ? '/reaction/' + change.id : before ? '/' + before : ''
+      const path = operation ? operation.path : change ? '/reaction/' + change.id : before ? '/' + before : ''
       const r = await fetch(room + path, {
-        method: change ? 'PUT' : send ? 'POST' : 'GET',
+        method: operation?.method || (change ? 'PUT' : send ? 'POST' : 'GET'),
         cache: 'no-store',
         headers,
         body,
       })
       const d = await r.json()
       if (!r.ok) {
+        if (operation) throw Error(d.error || 'Действие не выполнено')
         fail(d.error || 'Ошибка чата')
         return false
       }
@@ -149,15 +156,56 @@ function Room({ peer, state, openProfile }) {
         replyTo(null)
         stick.current = true
       }
+      if (revision.current !== null && d.revision < revision.current) return true
+      revision.current = d.revision
+      if (sequence >= lastCounts.current) {
+        setPins(d.pins)
+        allowPin(d.canPin)
+      }
+      const changes = new Map(d.changes.map((c) => [c.mid, c]))
+      if (changes.size) {
+        actions((current) => (current && changes.get(current.id)?.content === null ? null : current))
+        replyTo((current) => {
+          const change = current && changes.get(current.id)
+          if (!change) return current
+          return change.content === null ? null : { ...current, content: change.content }
+        })
+      }
       if (d.messages.length && d.messages[0].id < first.current) {
         first.current = d.messages[0].id
         older(d.more)
       }
       if (before && box.current) anchor.current = box.current.scrollHeight - box.current.scrollTop
       update((prev) => {
-        const seen = new Set(prev.map((m) => m.id))
-        const fresh = d.messages.filter((m) => !seen.has(m.id))
-        return fresh.length ? [...prev, ...fresh].sort((a, b) => a.id - b.id) : prev
+        // Changes can refer to an older page or to a parent outside the loaded range.
+        const byId = new Map(prev.map((m) => [m.id, m]))
+        for (const m of d.messages) byId.set(m.id, m)
+        if (changes.size)
+          for (const m of byId.values()) {
+            const change = changes.get(m.id)
+            const parent = changes.get(m.parentId)
+            if (change?.content === null) {
+              byId.delete(m.id)
+              continue
+            }
+            if (change || parent)
+              byId.set(m.id, {
+                ...m,
+                ...(change ? { content: change.content, edited: change.edited } : {}),
+                ...(parent?.content === null
+                  ? {
+                      parentDeleted: 1,
+                      parentId: null,
+                      parentText: null,
+                      parentName: null,
+                      parentMedia: null,
+                    }
+                  : parent
+                    ? { parentText: parent.content.slice(0, 120) }
+                    : {}),
+              })
+          }
+        return [...byId.values()].sort((a, b) => a.id - b.id)
       })
       if (before || sequence >= lastCounts.current) {
         if (!before) lastCounts.current = sequence
@@ -171,7 +219,8 @@ function Room({ peer, state, openProfile }) {
       ready(true)
       fail((prev) => (send || change || prev === 'Не удалось загрузить чат' ? '' : prev))
       return true
-    } catch {
+    } catch (e) {
+      if (operation) throw Error(e instanceof TypeError ? 'Нет связи с сервером' : e.message)
       fail(
         change
           ? 'Не удалось сохранить реакцию'
@@ -181,6 +230,17 @@ function Room({ peer, state, openProfile }) {
       )
       return false
     }
+  }
+  async function perform(action, message, data) {
+    await load({
+      operation: {
+        path: '/' + action + '/' + message.id,
+        method: action === 'delete' ? 'DELETE' : action === 'forward' ? 'POST' : 'PUT',
+        body: action === 'delete' ? undefined : { ...data, version: message.edited },
+      },
+    })
+    if (action === 'forward') toast('Сообщение переслано')
+    if (action === 'delete' && player.active?.key === message.id) player.stop()
   }
   async function submit(sticker) {
     if (busy || recording || (!sticker && !text.trim() && !file)) return false
@@ -250,6 +310,12 @@ function Room({ peer, state, openProfile }) {
         </h2>
         {player.volume}
       </div>
+      <Pins
+        pins={pins}
+        jump={jump}
+        canPin={canPin}
+        unpin={(m) => perform('pin', m, { pinned: false }).catch((e) => fail(e.message))}
+      />
       {player.overlay}
       <div
         className="bubbles"
@@ -316,6 +382,8 @@ function Room({ peer, state, openProfile }) {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
+                    {m.edited ? ' · изм.' : ''}
+                    {pinned.has(m.id) && <Pin size={12} aria-label="Закреплено" />}
                   </small>
                   <button
                     className="msg-more"
@@ -326,6 +394,13 @@ function Room({ peer, state, openProfile }) {
                     <MoreHorizontal size={17} />
                   </button>
                 </div>
+                {m.forwardedFrom && (
+                  <div className="forward-label">
+                    <Forward size={14} />
+                    Переслано от {m.forwardedFrom}
+                  </div>
+                )}
+                {!!m.parentDeleted && <div className="gone-parent">Сообщение удалено</div>}
                 {m.parentId && (
                   <Quoted
                     name={m.parentName}
@@ -360,6 +435,11 @@ function Room({ peer, state, openProfile }) {
       {menu && (
         <MessageActions
           message={menu}
+          state={state}
+          peer={peer}
+          pinned={pinned.has(menu.id)}
+          canPin={canPin}
+          perform={perform}
           close={() => actions(null)}
           reply={answer}
           counts={counts[menu.id]}

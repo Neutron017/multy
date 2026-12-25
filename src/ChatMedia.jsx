@@ -1,5 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Mic, Paperclip, Square, Trash2, X, Play, Pause, Reply, Copy } from 'lucide-react'
+import { Avatar } from './Profile'
+import {
+  Pin,
+  PinOff,
+  Forward,
+  Pencil,
+  Users,
+  Check,
+  List,
+  Mic,
+  Paperclip,
+  Square,
+  Trash2,
+  X,
+  Play,
+  Pause,
+  Reply,
+  Copy,
+} from 'lucide-react'
 import { acceptMedia, mediaLimit, mediaNames, voiceSeconds, reactions } from './chat-options.mjs'
 import './chat-media.css'
 
@@ -42,7 +60,198 @@ export function Quoted({ name, text, onClick }) {
   )
 }
 
-export function MessageActions({ message, counts, close, reply, react, fail }) {
+export function Pins({ pins, jump, unpin, canPin }) {
+  const [open, toggle] = useState(false)
+  const latest = pins[0]
+  if (!latest) return null
+  return (
+    <div className="pin-strip">
+      <Pin size={17} />
+      <Quoted name={'Закреплено · ' + latest.name} text={preview(latest)} onClick={() => jump(latest.id)} />
+      <button className="pin-count" aria-label="Все закреплённые сообщения" onClick={() => toggle(true)}>
+        <List size={17} />
+        {pins.length}
+      </button>
+      {open && (
+        <Modal name="Закреплённые сообщения" close={() => toggle(false)}>
+          <div className="manage-message">
+            <div className="action-heading">
+              <h2>Закреплённые</h2>
+              <button className="chat-icon" aria-label="Закрыть" onClick={() => toggle(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="action-list">
+              {pins.map((m) => (
+                <div key={m.id} className="pin-entry">
+                  <Quoted
+                    name={m.name}
+                    text={preview(m)}
+                    onClick={() => {
+                      toggle(false)
+                      jump(m.id)
+                    }}
+                  />
+                  {canPin && (
+                    <button
+                      className="chat-icon"
+                      aria-label="Открепить"
+                      onClick={() => {
+                        toggle(false)
+                        unpin(m)
+                      }}
+                    >
+                      <PinOff size={18} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+export function MessageActions({
+  message,
+  counts,
+  close,
+  reply,
+  react,
+  fail,
+  state,
+  peer,
+  pinned,
+  canPin,
+  perform,
+}) {
+  const [page, setPage] = useState('menu')
+  const [text, write] = useState(message.content)
+  const [recipient, choose] = useState(null)
+  const [search, filter] = useState('')
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
+  const own = message.sender === state.user.id
+  const editable = own && !message.sticker && !message.forwardedFrom
+  const targets = [{ id: 'group', name: 'Общий чат' }, ...state.members].filter(
+    (m) =>
+      m.id !== peer && m.id !== state.user.id && m.name.toLowerCase().includes(search.trim().toLowerCase()),
+  )
+  async function apply(action, data = {}) {
+    if (working) return
+    setWorking(true)
+    setError('')
+    try {
+      await perform(action, message, data)
+      close()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setWorking(false)
+    }
+  }
+  const title = {
+    forward: 'Переслать',
+    edit: 'Изменить сообщение',
+    delete: 'Удалить сообщение?',
+    pin: 'Закрепить сообщение?',
+  }[page]
+  if (page !== 'menu')
+    return (
+      <Modal name={title} close={close} key={page}>
+        <div className="manage-message">
+          <div className="action-heading">
+            <h2>{title}</h2>
+            <button className="chat-icon" aria-label="Закрыть" onClick={close}>
+              <X size={20} />
+            </button>
+          </div>
+          {page !== 'edit' && <Quoted name={message.forwardedFrom || message.name} text={preview(message)} />}
+          {page === 'edit' && (
+            <textarea
+              aria-label="Текст сообщения"
+              autoFocus
+              maxLength={3000}
+              rows={4}
+              value={text}
+              placeholder="Подпись"
+              onChange={(e) => write(e.target.value)}
+            />
+          )}
+          {page === 'delete' && <p>Сообщение исчезнет у всех в этом чате. Пересланные копии останутся.</p>}
+          {page === 'pin' && <p>Сообщение увидят вверху чата все его участники.</p>}
+          {page === 'forward' && (
+            <>
+              <input
+                aria-label="Поиск получателя"
+                placeholder="Поиск получателя"
+                value={search}
+                onChange={(e) => {
+                  filter(e.target.value)
+                  choose(null)
+                }}
+              />
+              <div className="action-list">
+                {targets.map((m) => (
+                  <button
+                    className="message-option"
+                    key={m.id}
+                    aria-pressed={recipient?.id === m.id}
+                    onClick={() => choose(m)}
+                  >
+                    {m.id === 'group' ? (
+                      <span className="group-icon">
+                        <Users size={20} />
+                      </span>
+                    ) : (
+                      <Avatar member={m} size={34} />
+                    )}
+                    <span>{m.name}</span>
+                    {recipient?.id === m.id && <Check size={19} />}
+                  </button>
+                ))}
+                {!targets.length && <p>Нет доступных чатов</p>}
+              </div>
+              {recipient && (
+                <div className="forward-target">
+                  Кому — <b>{recipient.name}</b>
+                </div>
+              )}
+            </>
+          )}
+          {error && <small role="alert">{error}</small>}
+          <div className="action-buttons">
+            <button className="secondary" disabled={working} onClick={close}>
+              Отмена
+            </button>
+            <button
+              className={'primary' + (page === 'delete' ? ' danger' : '')}
+              disabled={
+                working ||
+                (page === 'forward' && !recipient) ||
+                (page === 'edit' && (text.trim() === message.content || (!text.trim() && !message.media)))
+              }
+              onClick={() =>
+                apply(
+                  page,
+                  page === 'edit'
+                    ? { text }
+                    : page === 'forward'
+                      ? { peer: recipient.id }
+                      : page === 'pin'
+                        ? { pinned: true }
+                        : {},
+                )
+              }
+            >
+              {{ delete: 'Удалить у всех', edit: 'Сохранить', forward: 'Переслать', pin: 'Закрепить' }[page]}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    )
   return (
     <Modal name="Действия с сообщением" close={close}>
       <div>
@@ -72,6 +281,35 @@ export function MessageActions({ message, counts, close, reply, react, fail }) {
           <Reply size={19} />
           Ответить
         </button>
+        {editable && (
+          <button className="message-option" onClick={() => setPage('edit')}>
+            <Pencil size={18} />
+            Изменить
+          </button>
+        )}
+        <button className="message-option" onClick={() => setPage('forward')}>
+          <Forward size={19} />
+          Переслать
+        </button>
+        {canPin && (
+          <button
+            className="message-option"
+            disabled={working}
+            onClick={() => (pinned ? apply('pin', { pinned: false }) : setPage('pin'))}
+          >
+            {pinned ? (
+              <>
+                <PinOff size={18} />
+                Открепить
+              </>
+            ) : (
+              <>
+                <Pin size={18} />
+                Закрепить
+              </>
+            )}
+          </button>
+        )}
         {message.content && !message.sticker && (
           <button
             className="message-option"
@@ -88,6 +326,13 @@ export function MessageActions({ message, counts, close, reply, react, fail }) {
             Скопировать текст
           </button>
         )}
+        {own && (
+          <button className="message-option remove-message" onClick={() => setPage('delete')}>
+            <Trash2 size={18} />
+            Удалить
+          </button>
+        )}
+        {error && <small role="alert">{error}</small>}
         <button className="message-option" onClick={close}>
           <X size={18} />
           Отмена

@@ -1,4 +1,5 @@
 // Node 24. The demo and the private group never share a database.
+import { migrateChat, chatRoom, changeMessage, chatStatus } from './src/chat-actions.mjs'
 import { reactions, mediaLimit } from './src/chat-options.mjs'
 import { attachment, sendAttachment } from './src/chat-files.mjs'
 import { pack, effects, sounds, sampleRate, maxSeconds } from './src/stickers.mjs'
@@ -109,6 +110,7 @@ transaction(() => {
     db.exec('ALTER TABLE messages ADD COLUMN replyTo INTEGER REFERENCES messages(id)')
   if (!all('PRAGMA table_info(messages)').some((c) => c.name === 'sticker'))
     db.exec('ALTER TABLE messages ADD COLUMN sticker TEXT')
+  migrateChat(db, all('PRAGMA table_info(messages)'))
   db.exec('CREATE INDEX IF NOT EXISTS sticker_rooms ON messages(sticker,room)')
   const columns = all('PRAGMA table_info(profiles)')
   for (const column of ['chatBg', 'rankBg']) {
@@ -723,8 +725,9 @@ async function stickers(req, res, user, id, action) {
     const row = get(
       `SELECT ${action} AS bytes FROM stickers s WHERE s.id=? AND
       (s.owner=? OR EXISTS(SELECT 1 FROM messages m WHERE m.sticker=s.id AND
-      (m.room='group' OR m.room=?||':'||s.owner OR m.room=s.owner||':'||?)))`,
+      (m.room='group' OR m.sender=? OR m.room=?||':'||m.sender OR m.room=m.sender||':'||?)))`,
       id,
+      user.id,
       user.id,
       user.id,
       user.id,
@@ -779,20 +782,38 @@ async function api(req, res, path) {
     else run('DELETE FROM leaders WHERE uid=?', id)
     return state(user)
   }
-  if (resource === 'chat' && ['GET', 'POST', 'PUT', 'HEAD'].includes(method)) {
-    check(
-      id && (id === 'group' || (id !== user.id && get('SELECT id FROM users WHERE id=?', id))),
-      'Чат не найден',
-      404,
-    )
-    const room = id === 'group' ? 'group' : [user.id, id].sort().join(':')
+  if (resource === 'chat' && ['GET', 'POST', 'PUT', 'HEAD', 'DELETE'].includes(method)) {
+    const room = chatRoom(get, user.id, id)
+    const canPin = room !== 'group' || manager
     const inRoom = (mid) =>
       Number.isSafeInteger(mid) && mid > 0 && get('SELECT id FROM messages WHERE room=? AND id=?', room, mid)
     if (action === 'media' && ['HEAD', 'GET'].includes(method)) {
       return sendAttachment(req, res, get, room, Number(target))
     }
     check(method !== 'HEAD', 'Вложение не найдено', 404)
-    if (method === 'PUT') {
+    if (
+      (method === 'PUT' && ['edit', 'pin'].includes(action)) ||
+      (method === 'POST' && action === 'forward') ||
+      method === 'DELETE'
+    ) {
+      check(method !== 'DELETE' || action === 'delete')
+      const data = method === 'DELETE' ? {} : await body(req)
+      const live = current(req)
+      check(live?.id === user.id, 'Войдите в группу', 401)
+      transaction(() =>
+        changeMessage({
+          get,
+          run,
+          checkSpace,
+          room,
+          user,
+          canPin: room !== 'group' || role(live) !== 'student',
+          action,
+          mid: Number(target),
+          data,
+        }),
+      )
+    } else if (method === 'PUT') {
       check(action === 'reaction')
       const { emoji } = await body(req)
       const mid = Number(target)
@@ -807,8 +828,7 @@ async function api(req, res, path) {
           user.id,
           emoji,
         )
-    }
-    if (method === 'POST') {
+    } else if (method === 'POST') {
       check(!action)
       const multipart = req.headers['content-type']?.startsWith('multipart/form-data') || false
       const { text, sticker, file, replyTo } = await body(req, multipart, mediaLimit)
@@ -833,6 +853,7 @@ async function api(req, res, path) {
       const media = multipart ? await attachment(file) : null
       check(current(req)?.id === user.id, 'Войдите в группу', 401)
       transaction(() => {
+        check(parent === null || inRoom(parent), 'Сообщение уже удалено', 404)
         if (media) checkSpace(media.bytes.length)
         const added = run(
           'INSERT INTO messages(room,sender,content,created,sticker,replyTo) VALUES(?,?,?,?,?,?)',
@@ -856,7 +877,7 @@ async function api(req, res, path) {
     const before = Number(method === 'GET' && action ? action : Number.MAX_SAFE_INTEGER)
     check(Number.isSafeInteger(before) && before > 0, 'Неверный номер сообщения', 400)
     const rows = all(
-      `SELECT m.id,u.name,m.sender,m.content,m.created,m.sticker,s.name AS stickerName,s.effect,s.sound,
+      `SELECT m.id,u.name,m.sender,m.content,m.created,m.edited,m.forwardedFrom,m.parentDeleted,m.sticker,s.name AS stickerName,s.effect,s.sound,
        a.kind AS media,p.id AS parentId,pu.name AS parentName,substr(p.content,1,120) AS parentText,pa.kind AS parentMedia
        FROM messages m JOIN users u ON u.id=m.sender LEFT JOIN stickers s ON s.id=m.sticker
        LEFT JOIN chat_media a ON a.mid=m.id
@@ -880,7 +901,14 @@ async function api(req, res, path) {
       since,
       before,
     )
-    return { more: rows.length > 50, messages, counts, since, before }
+    return {
+      more: rows.length > 50,
+      messages,
+      counts,
+      since,
+      before,
+      ...chatStatus({ get, all, room, canPin, after: Number(req.headers['x-chat-revision']) }),
+    }
   }
   if (method === 'GET' && resource === 'materials' && id && ['download', 'preview'].includes(action)) {
     return sendFile(id, action === 'preview', res)
